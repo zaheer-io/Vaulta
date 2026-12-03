@@ -6,6 +6,8 @@ import 'package:vaulta/domain/entities/account.dart';
 import 'package:vaulta/domain/entities/budget.dart';
 import 'package:vaulta/domain/entities/category.dart';
 import 'package:vaulta/domain/entities/recurring_rule.dart';
+import 'package:vaulta/domain/entities/saved_location.dart';
+import 'package:vaulta/domain/entities/tag.dart';
 import 'package:vaulta/domain/entities/transaction_record.dart';
 import 'package:vaulta/domain/usecases/budget_calculator.dart';
 
@@ -228,5 +230,95 @@ void main() {
     expect(yestCtx, contains('Yesterday='));
     expect(yestCtx, contains('BUDGETS ON YESTERDAY'));
     expect(yestCtx, contains('Daily Limit:'));
+  });
+
+  test('buildSnapshot and buildQueryContext include labels, locations, and recent transactions', () {
+    final now = DateTime(2026, 12, 4, 10, 0);
+    final accounts = [
+      Account(
+        id: 'acc-1',
+        name: 'HDFC Bank',
+        type: AccountType.bank,
+        openingBalanceMinor: 500000,
+        currencyCode: 'INR',
+        colorValue: 0xFF2878F0,
+        iconName: 'bank',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    ];
+    const categories = [
+      CategoryEntity(
+        id: 'cat-food',
+        name: 'Food',
+        type: 'expense',
+        icon: 'restaurant',
+        color: 0xFFFF6B6B,
+      ),
+    ];
+    final tags = [
+      TagEntity(
+        id: 'tag-office',
+        name: 'Office',
+        color: 0xFF2878F0,
+        createdAt: now,
+      ),
+    ];
+    const savedLocations = [
+      SavedLocation(id: 'loc-1', name: 'Chai Point'),
+    ];
+    final txs = [
+      TransactionRecord(
+        id: 'tx-1',
+        type: TransactionType.expense,
+        accountId: 'acc-1',
+        categoryId: 'cat-food',
+        amountMinor: 12000,
+        currencyCode: 'INR',
+        locationText: 'Chai Point',
+        description: 'Evening tea',
+        transactionAt: now,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    ];
+    final txTagIds = {
+      'tx-1': ['tag-office'],
+    };
+
+    final snapshot = GeminiAdvisorService.buildSnapshot(
+      accounts: accounts,
+      transactions: txs,
+      budgetStatuses: const [],
+      categories: categories,
+      recurringRules: const [],
+      salarySchedules: const [],
+      tags: tags,
+      savedLocations: savedLocations,
+      txTagIds: txTagIds,
+      nowOverride: now,
+    );
+
+    expect(snapshot.compactPromptContext, contains('App Labels/Tags: #Office'));
+    expect(snapshot.compactPromptContext, contains('Label/Tag Spend (All Time): #Office'));
+    expect(snapshot.compactPromptContext, contains('Saved Locations: Chai Point'));
+    expect(snapshot.compactPromptContext, contains('Location-Based Spend (All Time): Chai Point'));
+    expect(snapshot.compactPromptContext, contains('Recent Transactions'));
+    expect(snapshot.compactPromptContext, contains('#Office'));
+
+    final tagCtx = GeminiAdvisorService.buildQueryContext(
+      question: 'how much did I spend with Office?',
+      transactions: txs,
+      categories: categories,
+      accounts: accounts,
+      budgetStatuses: const [],
+      tags: tags,
+      savedLocations: savedLocations,
+      txTagIds: txTagIds,
+      nowOverride: now,
+    );
+    expect(tagCtx, contains('count=1'));
+    expect(tagCtx, contains('#Office'));
+    expect(tagCtx, contains('Chai Point'));
   });
 }

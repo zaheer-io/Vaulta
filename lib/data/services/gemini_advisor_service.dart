@@ -9,6 +9,8 @@ import '../../domain/entities/account.dart';
 import '../../domain/entities/budget.dart';
 import '../../domain/entities/category.dart';
 import '../../domain/entities/recurring_rule.dart';
+import '../../domain/entities/saved_location.dart';
+import '../../domain/entities/tag.dart';
 import '../../domain/entities/transaction_record.dart';
 import '../../domain/usecases/balance_calculator.dart';
 import '../../domain/usecases/budget_calculator.dart';
@@ -285,9 +287,9 @@ class GeminiAdvisorService {
     } catch (_) {}
   }
 
-  /// Builds a compact, token-efficient summary of the user's finances
-  /// including all budgets (with previous/yesterday periods), recent daily spend,
-  /// and top shops/merchants.
+  /// Builds a comprehensive yet token-efficient summary of ALL app data:
+  /// wallets, categories, labels/tags, saved locations, location-based spend,
+  /// all budgets (with previous/yesterday periods), recent transactions, and bills.
   static FinancialSnapshotSummary buildSnapshot({
     required List<Account> accounts,
     required List<TransactionRecord> transactions,
@@ -295,6 +297,9 @@ class GeminiAdvisorService {
     required List<CategoryEntity> categories,
     required List<RecurringRuleEntity> recurringRules,
     required List<SalaryScheduleEntity> salarySchedules,
+    List<TagEntity> tags = const [],
+    List<SavedLocation> savedLocations = const [],
+    Map<String, List<String>> txTagIds = const {},
     DateTime? nowOverride,
   }) {
     final now = nowOverride ?? DateTime.now();
@@ -321,6 +326,8 @@ class GeminiAdvisorService {
     }
 
     final catById = {for (final c in categories) c.id: c.name};
+    final accById = {for (final a in accounts) a.id: a.name};
+    final tagById = {for (final t in tags) t.id: t.name};
     var monthIncomeMinor = 0;
     var monthExpenseMinor = 0;
     var prevMonthExpenseMinor = 0;
@@ -328,6 +335,8 @@ class GeminiAdvisorService {
     var yesterdayExpenseMinor = 0;
     final categorySpend = <String, int>{};
     final placeSpend = <String, ({int amount, int count})>{};
+    final locationSpend = <String, ({int amount, int count})>{};
+    final tagSpend = <String, ({int amount, int count})>{};
 
     for (final tx in transactions) {
       if (tx.isDeleted) continue;
@@ -344,8 +353,17 @@ class GeminiAdvisorService {
           yesterdayExpenseMinor += tx.amountMinor;
         }
 
-        final label = (tx.locationText?.trim().isNotEmpty ?? false)
-            ? tx.locationText!.trim()
+        final loc = tx.locationText?.trim();
+        if (loc != null && loc.isNotEmpty) {
+          final existingLoc = locationSpend[loc];
+          locationSpend[loc] = (
+            amount: (existingLoc?.amount ?? 0) + tx.amountMinor,
+            count: (existingLoc?.count ?? 0) + 1,
+          );
+        }
+
+        final label = (loc != null && loc.isNotEmpty)
+            ? loc
             : ((tx.description?.trim().isNotEmpty ?? false)
                 ? tx.description!.trim()
                 : null);
@@ -355,6 +373,17 @@ class GeminiAdvisorService {
             amount: (existing?.amount ?? 0) + tx.amountMinor,
             count: (existing?.count ?? 0) + 1,
           );
+        }
+
+        for (final tid in (txTagIds[tx.id] ?? const <String>[])) {
+          final tName = tagById[tid];
+          if (tName != null) {
+            final existingTag = tagSpend[tName];
+            tagSpend[tName] = (
+              amount: (existingTag?.amount ?? 0) + tx.amountMinor,
+              count: (existingTag?.count ?? 0) + 1,
+            );
+          }
         }
       }
 
@@ -379,6 +408,10 @@ class GeminiAdvisorService {
     final topCategories = categorySpend.entries.toList()
       ..sort((a, b) => b.value.compareTo(a.value));
     final topPlaces = placeSpend.entries.toList()
+      ..sort((a, b) => b.value.amount.compareTo(a.value.amount));
+    final topLocations = locationSpend.entries.toList()
+      ..sort((a, b) => b.value.amount.compareTo(a.value.amount));
+    final topTags = tagSpend.entries.toList()
       ..sort((a, b) => b.value.amount.compareTo(a.value.amount));
 
     final activeBills = recurringRules
@@ -479,7 +512,65 @@ class GeminiAdvisorService {
                 '${e.key}: ${Money.format(e.value.amount, trimTrailingZeroDecimals: true)} (${e.value.count}x)',
           )
           .join(', ');
-      buf.writeln('Top Shops/Places (All Time): $placesText');
+      buf.writeln('Top Shops/Merchants (All Time): $placesText');
+    }
+    if (tags.isNotEmpty) {
+      final tagNames = tags.map((t) => '#${t.name}').join(', ');
+      buf.writeln('App Labels/Tags: $tagNames');
+    }
+    if (topTags.isNotEmpty) {
+      final tagText = topTags
+          .take(10)
+          .map(
+            (e) =>
+                '#${e.key}: ${Money.format(e.value.amount, trimTrailingZeroDecimals: true)} (${e.value.count}x)',
+          )
+          .join(', ');
+      buf.writeln('Label/Tag Spend (All Time): $tagText');
+    }
+    if (savedLocations.isNotEmpty) {
+      final locList = savedLocations.map((l) => l.name).join(', ');
+      buf.writeln('Saved Locations: $locList');
+    }
+    if (topLocations.isNotEmpty) {
+      final locSpendText = topLocations
+          .take(10)
+          .map(
+            (e) =>
+                '${e.key}: ${Money.format(e.value.amount, trimTrailingZeroDecimals: true)} (${e.value.count}x)',
+          )
+          .join(', ');
+      buf.writeln('Location-Based Spend (All Time): $locSpendText');
+    }
+    final recentTxs = transactions
+        .where((tx) => !tx.isDeleted)
+        .toList()
+      ..sort((a, b) => b.transactionAt.compareTo(a.transactionAt));
+    if (recentTxs.isNotEmpty) {
+      buf.writeln('Recent Transactions (Latest ${recentTxs.take(15).length}):');
+      for (final tx in recentTxs.take(15)) {
+        final wName = accById[tx.accountId] ?? 'Wallet';
+        final cName = catById[tx.categoryId] ?? tx.type.name;
+        final place = (tx.locationText?.trim().isNotEmpty ?? false)
+            ? tx.locationText!.trim()
+            : '';
+        final desc = (tx.description?.trim().isNotEmpty ?? false)
+            ? tx.description!.trim()
+            : '';
+        final tagLabels = (txTagIds[tx.id] ?? const <String>[])
+            .map((id) => tagById[id])
+            .whereType<String>()
+            .map((n) => '#$n')
+            .join(' ');
+        final detailParts = [
+          if (place.isNotEmpty) 'loc:$place',
+          if (desc.isNotEmpty) desc,
+          if (tagLabels.isNotEmpty) tagLabels,
+        ].join(' | ');
+        buf.writeln(
+          '  - ${DateFormat('dd MMM').format(tx.transactionAt)} | ${tx.type.name} | ${Money.format(tx.amountMinor, trimTrailingZeroDecimals: true)} | $wName | $cName${detailParts.isNotEmpty ? ' | $detailParts' : ''}',
+        );
+      }
     }
     if (budgetStatuses.isNotEmpty) {
       final bText = budgetStatuses.map((s) {
@@ -534,21 +625,24 @@ class GeminiAdvisorService {
     );
   }
 
-  /// Locally searches transactions & recent days for targeted user questions
-  /// (e.g., "total money I spent on XYZ shop" or "last day / yesterday budget")
-  /// without sending raw transaction history to the LLM.
+  /// Locally searches transactions, categories, labels, locations & recent days
+  /// for targeted user questions without sending raw unbounded history to the LLM.
   static String buildQueryContext({
     required String question,
     required List<TransactionRecord> transactions,
     required List<CategoryEntity> categories,
     required List<Account> accounts,
     required List<BudgetPeriodStatus> budgetStatuses,
+    List<TagEntity> tags = const [],
+    List<SavedLocation> savedLocations = const [],
+    Map<String, List<String>> txTagIds = const {},
     DateTime? nowOverride,
   }) {
     final now = nowOverride ?? DateTime.now();
     final qLower = question.toLowerCase();
     final catById = {for (final c in categories) c.id: c.name};
     final accById = {for (final a in accounts) a.id: a.name};
+    final tagById = {for (final t in tags) t.id: t.name};
 
     final stopWords = {
       'what', 'whats', 'is', 'the', 'my', 'total', 'money', 'amount', 'spend',
@@ -556,7 +650,9 @@ class GeminiAdvisorService {
       'an', 'how', 'much', 'did', 'i', 'have', 'was', 'were', 'shop', 'store',
       'place', 'merchant', 'last', 'day', 'yesterday', 'today', 'budget',
       'budgets', 'week', 'month', 'this', 'all', 'give', 'me', 'tell', 'show',
-      'check', 'please', 'can', 'you', 'about', 'and', 'or',
+      'check', 'please', 'can', 'you', 'about', 'and', 'or', 'are', 'list',
+      'transactions', 'transaction', 'recent', 'labels', 'label', 'tags', 'tag',
+      'locations', 'location', 'category', 'categories', 'wallet', 'wallets',
     };
 
     final tokens = qLower
@@ -567,17 +663,21 @@ class GeminiAdvisorService {
 
     final lines = <String>[];
 
-    // 1. Keyword/shop/place/description lookup across ALL transactions
+    // 1. Keyword/shop/location/label/wallet/category lookup across ALL transactions
     if (tokens.isNotEmpty) {
       final matches = <TransactionRecord>[];
       for (final tx in transactions) {
         if (tx.isDeleted) continue;
+        final txTagNames = (txTagIds[tx.id] ?? const <String>[])
+            .map((id) => tagById[id] ?? '')
+            .join(' ');
         final haystack = [
           tx.description ?? '',
           tx.locationText ?? '',
           tx.notes ?? '',
           catById[tx.categoryId] ?? '',
           accById[tx.accountId] ?? '',
+          txTagNames,
         ].join(' ').toLowerCase();
 
         if (tokens.any(haystack.contains)) {
@@ -599,12 +699,17 @@ class GeminiAdvisorService {
         lines.add(
           'MATCHED TRANSACTIONS for [${tokens.join(', ')}]: count=${matches.length}, totalExpense=${Money.format(expenseTotal, trimTrailingZeroDecimals: true)}, totalIncome=${Money.format(incomeTotal, trimTrailingZeroDecimals: true)}',
         );
-        for (final tx in matches.take(8)) {
+        for (final tx in matches.take(10)) {
           final label = (tx.locationText?.isNotEmpty ?? false)
               ? '${tx.locationText} (${tx.description ?? catById[tx.categoryId] ?? tx.type.name})'
               : (tx.description ?? catById[tx.categoryId] ?? tx.type.name);
+          final txTagsText = (txTagIds[tx.id] ?? const <String>[])
+              .map((id) => tagById[id])
+              .whereType<String>()
+              .map((n) => '#$n')
+              .join(' ');
           lines.add(
-            '  - ${DateFormat('dd MMM yyyy').format(tx.transactionAt)}: $label = ${Money.format(tx.amountMinor, trimTrailingZeroDecimals: true)} [${tx.type.name}]',
+            '  - ${DateFormat('dd MMM yyyy').format(tx.transactionAt)}: $label = ${Money.format(tx.amountMinor, trimTrailingZeroDecimals: true)} [${tx.type.name}, ${accById[tx.accountId] ?? 'Wallet'}]${txTagsText.isNotEmpty ? ' $txTagsText' : ''}',
           );
         }
       }

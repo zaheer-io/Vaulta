@@ -15,6 +15,8 @@ import '../../data/services/gemini_advisor_service.dart';
 import '../../domain/entities/account.dart';
 import '../../domain/entities/category.dart';
 import '../../domain/entities/recurring_rule.dart';
+import '../../domain/entities/saved_location.dart';
+import '../../domain/entities/tag.dart';
 import '../../domain/entities/transaction_record.dart';
 import '../../domain/usecases/budget_calculator.dart';
 import '../transactions/add_transaction_screen.dart';
@@ -184,6 +186,11 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
       categories: categories,
       accounts: accounts,
       budgetStatuses: budgetStatuses,
+      tags: ref.read(tagsStreamProvider).value ?? const <TagEntity>[],
+      savedLocations:
+          ref.read(savedLocationsStreamProvider).value ?? const <SavedLocation>[],
+      txTagIds: ref.read(transactionTagIdsStreamProvider).value ??
+          const <String, List<String>>{},
     );
 
     try {
@@ -456,7 +463,11 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
           : '',
     );
 
+    var obscureKey = true;
+    final hasAnyKey = currentKey.trim().isNotEmpty;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final colors = context.vaultaColors;
+
     final action = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
@@ -466,214 +477,458 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
           padding: EdgeInsets.only(
             bottom: MediaQuery.of(ctx).viewInsets.bottom,
           ),
-          child: Container(
-            margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.of(ctx).size.height * 0.85,
-            ),
-            decoration: BoxDecoration(
-              color: Theme.of(ctx).scaffoldBackgroundColor,
-              borderRadius: BorderRadius.circular(26),
-              border: Border.all(color: colors.glassBorder),
-            ),
-            child: SafeArea(
-              top: false,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: colors.glassBorder,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
+          child: ClipRRect(
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+            child: BackdropFilter(
+              filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.of(ctx).size.height * 0.88,
+                ),
+                decoration: BoxDecoration(
+                  color: (isDark ? const Color(0xFF0F172A) : Colors.white)
+                      .withValues(alpha: 0.90),
+                  borderRadius:
+                      const BorderRadius.vertical(top: Radius.circular(28)),
+                  border: Border(
+                    top: BorderSide(
+                      color: colors.glassBorder.withValues(alpha: 0.5),
                     ),
-                    const SizedBox(height: 14),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  ),
+                ),
+                child: SafeArea(
+                  top: false,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Vaulta AI Settings',
-                              style: Theme.of(ctx)
-                                  .textTheme
-                                  .titleMedium
-                                  ?.copyWith(fontWeight: FontWeight.w800),
+                        Center(
+                          child: Container(
+                            width: 38,
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color: colors.glassBorder.withValues(alpha: 0.6),
+                              borderRadius: BorderRadius.circular(2),
                             ),
-                            if (sessionTokens > 0)
-                              Text(
-                                'Chat session usage: ~$sessionTokens tokens',
-                                style: Theme.of(ctx)
-                                    .textTheme
-                                    .labelSmall
-                                    ?.copyWith(color: colors.textSecondary),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Container(
+                              width: 36,
+                              height: 36,
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: LinearGradient(
+                                  colors: [
+                                    Color(0xFF1E293B),
+                                    Color(0xFF2563EB),
+                                  ],
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                ),
                               ),
+                              child: const Icon(
+                                Icons.auto_awesome_rounded,
+                                color: Colors.white,
+                                size: 18,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Vaulta AI Settings',
+                                    style: Theme.of(ctx)
+                                        .textTheme
+                                        .titleMedium
+                                        ?.copyWith(fontWeight: FontWeight.w800),
+                                  ),
+                                  Text(
+                                    sessionTokens > 0
+                                        ? 'Session usage: ~$sessionTokens tokens'
+                                        : 'OpenRouter models & preferences',
+                                    style: Theme.of(ctx)
+                                        .textTheme
+                                        .labelSmall
+                                        ?.copyWith(color: colors.textSecondary),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            IconButton(
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => Navigator.pop(ctx, 'cancel'),
+                              icon: const Icon(Icons.close_rounded),
+                            ),
                           ],
                         ),
-                        IconButton(
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () => Navigator.pop(ctx, 'cancel'),
-                          icon: const Icon(Icons.close_rounded),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      'OpenRouter Model',
-                      style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
-                            color: colors.textSecondary,
-                            fontWeight: FontWeight.w700,
+                        const SizedBox(height: 16),
+
+                        // 1. OpenRouter API Key Card
+                        Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: (isDark
+                                    ? const Color(0xFF1E293B)
+                                    : const Color(0xFFF8FAFC))
+                                .withValues(alpha: 0.85),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: hasAnyKey
+                                  ? colors.glassBorder.withValues(alpha: 0.4)
+                                  : colors.warning.withValues(alpha: 0.5),
+                            ),
                           ),
-                    ),
-                    const SizedBox(height: 8),
-                    for (final m in GeminiAdvisorService.modelCatalog)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 6),
-                        child: GlassCard(
-                          onTap: () {
-                            customModelController.clear();
-                            setLocalState(() => selectedModel = m.id);
-                          },
-                          elevated: selectedModel == m.id,
-                          level: GlassSurfaceLevel.standard,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 10,
-                          ),
-                          child: Row(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      m.label,
-                                      style: Theme.of(ctx)
-                                          .textTheme
-                                          .titleSmall
-                                          ?.copyWith(fontWeight: FontWeight.w700),
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.key_rounded,
+                                    size: 16,
+                                    color: hasAnyKey
+                                        ? colors.income
+                                        : colors.warning,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    'OpenRouter API Key',
+                                    style: Theme.of(ctx)
+                                        .textTheme
+                                        .labelLarge
+                                        ?.copyWith(fontWeight: FontWeight.w700),
+                                  ),
+                                  const Spacer(),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
                                     ),
-                                    Text(
-                                      '${m.provider} • ${m.id}',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: Theme.of(ctx)
-                                          .textTheme
-                                          .labelSmall
-                                          ?.copyWith(color: colors.textSecondary),
+                                    decoration: BoxDecoration(
+                                      color: (hasAnyKey
+                                              ? colors.income
+                                              : colors.warning)
+                                          .withValues(alpha: 0.14),
+                                      borderRadius: BorderRadius.circular(
+                                        VaultaRadii.pill,
+                                      ),
                                     ),
-                                  ],
+                                    child: Text(
+                                      hasAnyKey ? 'Connected' : 'Not Set',
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: hasAnyKey
+                                            ? colors.income
+                                            : colors.warning,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              TextField(
+                                controller: keyController,
+                                obscureText: obscureKey,
+                                style: const TextStyle(fontSize: 13.5),
+                                decoration: InputDecoration(
+                                  hintText: 'Paste sk-or-v1-... key',
+                                  isDense: true,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 11,
+                                  ),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    borderSide: BorderSide(
+                                      color: colors.glassBorder
+                                          .withValues(alpha: 0.4),
+                                    ),
+                                  ),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                    borderSide: BorderSide(
+                                      color: colors.glassBorder
+                                          .withValues(alpha: 0.4),
+                                    ),
+                                  ),
+                                  suffixIcon: IconButton(
+                                    icon: Icon(
+                                      obscureKey
+                                          ? Icons.visibility_rounded
+                                          : Icons.visibility_off_rounded,
+                                      size: 18,
+                                    ),
+                                    onPressed: () => setLocalState(
+                                      () => obscureKey = !obscureKey,
+                                    ),
+                                  ),
                                 ),
                               ),
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 3,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: colors.primaryAccent.withValues(
-                                    alpha: 0.12,
+                              if (hasCustom) ...[
+                                const SizedBox(height: 4),
+                                Align(
+                                  alignment: Alignment.centerRight,
+                                  child: TextButton.icon(
+                                    onPressed: () =>
+                                        Navigator.pop(ctx, 'reset_key'),
+                                    icon: const Icon(
+                                      Icons.delete_outline_rounded,
+                                      size: 15,
+                                    ),
+                                    label: const Text('Remove Saved Key'),
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: colors.danger,
+                                      visualDensity: VisualDensity.compact,
+                                    ),
                                   ),
-                                  borderRadius:
-                                      BorderRadius.circular(VaultaRadii.pill),
-                                ),
-                                child: Text(
-                                  m.badge,
-                                  style: TextStyle(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w700,
-                                    color: colors.primaryAccent,
-                                  ),
-                                ),
-                              ),
-                              if (selectedModel == m.id) ...[
-                                const SizedBox(width: 6),
-                                Icon(
-                                  Icons.check_circle_rounded,
-                                  size: 18,
-                                  color: colors.primaryAccent,
                                 ),
                               ],
                             ],
                           ),
                         ),
-                      ),
-                    const SizedBox(height: 6),
-                    TextField(
-                      controller: customModelController,
-                      decoration: const InputDecoration(
-                        labelText: 'Or Custom OpenRouter Model ID',
-                        hintText: 'e.g. anthropic/claude-3.5-haiku',
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Response Style',
-                      style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
-                            color: colors.textSecondary,
-                            fontWeight: FontWeight.w700,
-                          ),
-                    ),
-                    const SizedBox(height: 8),
-                    SegmentedButton<AiResponseStyle>(
-                      segments: const [
-                        ButtonSegment(
-                          value: AiResponseStyle.concise,
-                          label: Text('Concise (Low Credit)'),
+                        const SizedBox(height: 18),
+
+                        // 2. Response Style Toggle
+                        Text(
+                          'Response Style',
+                          style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
+                                color: colors.textSecondary,
+                                fontWeight: FontWeight.w700,
+                              ),
                         ),
-                        ButtonSegment(
-                          value: AiResponseStyle.detailed,
-                          label: Text('Detailed'),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _StyleOptionPill(
+                                icon: Icons.bolt_rounded,
+                                title: 'Concise',
+                                subtitle: 'Low credit',
+                                selected:
+                                    selectedStyle == AiResponseStyle.concise,
+                                onTap: () => setLocalState(
+                                  () => selectedStyle = AiResponseStyle.concise,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _StyleOptionPill(
+                                icon: Icons.notes_rounded,
+                                title: 'Detailed',
+                                subtitle: 'Full breakdown',
+                                selected:
+                                    selectedStyle == AiResponseStyle.detailed,
+                                onTap: () => setLocalState(
+                                  () =>
+                                      selectedStyle = AiResponseStyle.detailed,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 18),
+
+                        // 3. Model Selector
+                        Text(
+                          'Model',
+                          style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
+                                color: colors.textSecondary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                        ),
+                        const SizedBox(height: 8),
+                        for (final m in GeminiAdvisorService.modelCatalog)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(16),
+                              onTap: () {
+                                customModelController.clear();
+                                setLocalState(() => selectedModel = m.id);
+                              },
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 160),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 11,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: selectedModel == m.id
+                                      ? colors.primaryAccent
+                                          .withValues(alpha: 0.10)
+                                      : (isDark
+                                              ? const Color(0xFF1E293B)
+                                              : const Color(0xFFF8FAFC))
+                                          .withValues(alpha: 0.72),
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: selectedModel == m.id
+                                        ? colors.primaryAccent
+                                            .withValues(alpha: 0.65)
+                                        : colors.glassBorder
+                                            .withValues(alpha: 0.35),
+                                    width: selectedModel == m.id ? 1.4 : 1.0,
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 30,
+                                      height: 30,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: colors.primaryAccent
+                                            .withValues(alpha: 0.12),
+                                      ),
+                                      child: Center(
+                                        child: Text(
+                                          m.provider.substring(0, 1),
+                                          style: TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w800,
+                                            color: colors.primaryAccent,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 11),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            m.label,
+                                            style: Theme.of(ctx)
+                                                .textTheme
+                                                .titleSmall
+                                                ?.copyWith(
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                          ),
+                                          Text(
+                                            '${m.provider} • ${m.id}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: Theme.of(ctx)
+                                                .textTheme
+                                                .labelSmall
+                                                ?.copyWith(
+                                                  color: colors.textSecondary,
+                                                ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: colors.primaryAccent
+                                            .withValues(alpha: 0.12),
+                                        borderRadius: BorderRadius.circular(
+                                          VaultaRadii.pill,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        m.badge,
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: colors.primaryAccent,
+                                        ),
+                                      ),
+                                    ),
+                                    if (selectedModel == m.id) ...[
+                                      const SizedBox(width: 8),
+                                      Icon(
+                                        Icons.check_circle_rounded,
+                                        size: 18,
+                                        color: colors.primaryAccent,
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        const SizedBox(height: 4),
+                        TextField(
+                          controller: customModelController,
+                          style: const TextStyle(fontSize: 13.5),
+                          decoration: InputDecoration(
+                            labelText: 'Custom OpenRouter Model ID',
+                            hintText: 'e.g. anthropic/claude-3.5-haiku',
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 12,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide(
+                                color:
+                                    colors.glassBorder.withValues(alpha: 0.4),
+                              ),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide(
+                                color:
+                                    colors.glassBorder.withValues(alpha: 0.4),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 18),
+
+                        // Save CTA
+                        SizedBox(
+                          width: double.infinity,
+                          child: GestureDetector(
+                            onTap: () => Navigator.pop(ctx, 'save'),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(
+                                  colors: [
+                                    Color(0xFF1E293B),
+                                    Color(0xFF2563EB),
+                                  ],
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                ),
+                                borderRadius:
+                                    BorderRadius.circular(VaultaRadii.pill),
+                              ),
+                              child: const Center(
+                                child: Text(
+                                  'Save Settings',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
                       ],
-                      selected: {selectedStyle},
-                      onSelectionChanged: (s) =>
-                          setLocalState(() => selectedStyle = s.first),
                     ),
-                    const SizedBox(height: 16),
-                    Text(
-                      hasCustom
-                          ? 'OpenRouter API Key (Custom key active)'
-                          : 'OpenRouter API Key (Default key active)',
-                      style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
-                            color: colors.textSecondary,
-                            fontWeight: FontWeight.w700,
-                          ),
-                    ),
-                    const SizedBox(height: 6),
-                    TextField(
-                      controller: keyController,
-                      obscureText: true,
-                      decoration: const InputDecoration(
-                        labelText: 'Override API Key (Optional)',
-                        hintText: 'sk-or-v1-...',
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        if (hasCustom)
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx, 'reset_key'),
-                            child: const Text('Reset Key'),
-                          ),
-                        const Spacer(),
-                        FilledButton(
-                          onPressed: () => Navigator.pop(ctx, 'save'),
-                          child: const Text('Save Settings'),
-                        ),
-                      ],
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -725,6 +980,11 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
     final salarySchedules =
         ref.watch(salarySchedulesStreamProvider).value ??
             const <SalaryScheduleEntity>[];
+    final tags = ref.watch(tagsStreamProvider).value ?? const <TagEntity>[];
+    final savedLocations =
+        ref.watch(savedLocationsStreamProvider).value ?? const <SavedLocation>[];
+    final txTagIds = ref.watch(transactionTagIdsStreamProvider).value ??
+        const <String, List<String>>{};
 
     final snapshot = GeminiAdvisorService.buildSnapshot(
       accounts: accounts,
@@ -733,6 +993,9 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
       categories: categories,
       recurringRules: recurringRules,
       salarySchedules: salarySchedules,
+      tags: tags,
+      savedLocations: savedLocations,
+      txTagIds: txTagIds,
     );
 
     final modelOption = GeminiAdvisorService.findModelOption(_activeModel);
@@ -952,6 +1215,15 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
                           style: TextStyle(color: colors.danger, fontSize: 12.5),
                         ),
                       ),
+                      if (_errorMessage!.toLowerCase().contains('api key'))
+                        TextButton(
+                          onPressed: _openSettingsSheet,
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
+                          child: const Text('Set Key'),
+                        ),
                       IconButton(
                         visualDensity: VisualDensity.compact,
                         onPressed: () => setState(() => _errorMessage = null),
@@ -1928,6 +2200,79 @@ class _SnapshotStat extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _StyleOptionPill extends StatelessWidget {
+  const _StyleOptionPill({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.vaultaColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+        decoration: BoxDecoration(
+          color: selected
+              ? colors.primaryAccent.withValues(alpha: 0.12)
+              : (isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC))
+                  .withValues(alpha: 0.72),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: selected
+                ? colors.primaryAccent.withValues(alpha: 0.65)
+                : colors.glassBorder.withValues(alpha: 0.35),
+            width: selected ? 1.4 : 1.0,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(
+              icon,
+              size: 18,
+              color: selected ? colors.primaryAccent : colors.textSecondary,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
+                  Text(
+                    subtitle,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: colors.textSecondary,
+                          fontSize: 10.5,
+                        ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
