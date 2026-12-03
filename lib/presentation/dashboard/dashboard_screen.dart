@@ -15,6 +15,7 @@ import '../../domain/entities/category.dart';
 import '../../domain/entities/transaction_record.dart';
 import '../../domain/usecases/analytics_calculator.dart';
 import '../../domain/usecases/balance_calculator.dart';
+import '../ai/vaulta_ai_screen.dart';
 import '../insights/insights_screen.dart';
 import '../profile/user_profile_screen.dart';
 import '../transactions/add_transaction_screen.dart';
@@ -267,6 +268,75 @@ class DashboardScreen extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 14),
+
+        // Vaulta AI Assistant Entry Card
+        GlassCard(
+          onTap: () => Navigator.of(context).push(
+            VaultaPageRoute(builder: (_) => const VaultaAiScreen()),
+          ),
+          level: GlassSurfaceLevel.standard,
+          borderRadius: 18,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          child: Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF1E40AF), Color(0xFF2878F0)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  ),
+                ),
+                child: const Icon(
+                  Icons.auto_awesome_rounded,
+                  color: Colors.white,
+                  size: 19,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Ask Vaulta AI',
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                    ),
+                    Text(
+                      'Salary plan, all budgets, last day & shop totals',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: colors.textSecondary,
+                          ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: colors.primaryAccent.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                ),
+                child: Text(
+                  'Chat',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: colors.primaryAccent,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
 
         if (!accountsWithBal.any((e) => !e.account.isArchived)) ...[
           GlassCard(

@@ -386,8 +386,7 @@ class WalletRepository {
             .whereType<Map<String, dynamic>>()
             .map(SavedLocation.fromJson)
             .where((l) => l.name.trim().isNotEmpty)
-            .toList()
-          ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+            .toList();
       }
     } catch (_) {
       // Ignore corrupt JSON.

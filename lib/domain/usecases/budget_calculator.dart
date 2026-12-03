@@ -162,6 +162,26 @@ class BudgetCalculator {
         hay.contains('return');
   }
 
+  /// Returns true when [tx] counts toward [budget] (scope + expense/refund).
+  static bool matchesTransaction(
+    BudgetEntity budget,
+    TransactionRecord tx, {
+    Map<String, List<String>> txTagsByTxId = const {},
+  }) {
+    if (tx.isDeleted) return false;
+    if (tx.type == TransactionType.transfer ||
+        tx.type == TransactionType.creditCardSettlement ||
+        tx.type == TransactionType.adjustment) {
+      return false;
+    }
+    final scope = budget.scopeConfig;
+    if (!_matchesScope(budget, scope, tx, txTagsByTxId)) return false;
+    if (tx.type == TransactionType.expense) return true;
+    return tx.type == TransactionType.income &&
+        scope.includeRefunds &&
+        _isRefundOrCashback(tx);
+  }
+
   static int sumEligibleExpenses(
     BudgetEntity budget,
     Iterable<TransactionRecord> transactions,

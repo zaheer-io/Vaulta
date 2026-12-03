@@ -8,6 +8,7 @@ import '../../data/repositories/recurring_repository.dart';
 import '../../data/repositories/wallet_repository.dart';
 import '../../data/services/cloud_auth_service.dart';
 import '../../data/services/cloud_sync_service.dart';
+import '../../data/services/gemini_advisor_service.dart';
 import '../../data/services/notification_service.dart';
 import '../../data/services/receipt_storage_service.dart';
 import '../../data/services/security_service.dart';
@@ -52,6 +53,10 @@ final receiptStorageProvider = Provider<ReceiptStorageService>((ref) {
 
 final securityServiceProvider = Provider<SecurityService>((ref) {
   return SecurityService();
+});
+
+final geminiAdvisorServiceProvider = Provider<GeminiAdvisorService>((ref) {
+  return GeminiAdvisorService();
 });
 
 final recurringRulesStreamProvider =

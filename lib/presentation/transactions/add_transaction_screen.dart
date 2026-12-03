@@ -48,7 +48,6 @@ class AddTransactionScreen extends ConsumerStatefulWidget {
 class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
     with TickerProviderStateMixin {
   late TransactionType _type;
-  int _typeSlideDir = 1;
   bool _sidePanelOpen = false;
   late final AnimationController _panelCtrl;
   late final Animation<double> _panelAnim;
@@ -532,7 +531,6 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
     }
     _setSidePanelOpen(false);
     setState(() {
-      _typeSlideDir = next.index >= _type.index ? 1 : -1;
       _type = next;
       if (next != TransactionType.transfer) {
         _categoryId = null;
@@ -732,34 +730,20 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
                                   child: AnimatedSwitcher(
                                     duration: disableAnimations
                                         ? Duration.zero
-                                        : const Duration(milliseconds: 340),
-                                    switchInCurve: Curves.easeOutQuart,
+                                        : const Duration(milliseconds: 220),
+                                    switchInCurve: Curves.easeOutCubic,
                                     switchOutCurve: Curves.easeInCubic,
                                     transitionBuilder: (child, animation) {
                                       if (disableAnimations) return child;
-                                      final beginOffset = Offset(
-                                        0.14 * _typeSlideDir,
-                                        0,
-                                      );
                                       return FadeTransition(
                                         opacity: animation,
-                                        child: SlideTransition(
-                                          position: Tween<Offset>(
-                                            begin: beginOffset,
-                                            end: Offset.zero,
-                                          ).animate(animation),
-                                          child: ScaleTransition(
-                                            scale: Tween<double>(
-                                              begin: 0.96,
-                                              end: 1.0,
-                                            ).animate(animation),
-                                            child: child,
-                                          ),
-                                        ),
+                                        child: child,
                                       );
                                     },
                                     child: KeyedSubtree(
-                                      key: ValueKey(_type),
+                                      key: ValueKey(
+                                        _type == TransactionType.transfer,
+                                      ),
                                       child: _type == TransactionType.transfer
                                           ? SingleChildScrollView(
                                               child: _buildTransferBody(

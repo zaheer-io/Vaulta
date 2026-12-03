@@ -1,0 +1,792 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:intl/intl.dart';
+
+import '../../core/utils/money.dart';
+import '../../domain/entities/account.dart';
+import '../../domain/entities/budget.dart';
+import '../../domain/entities/category.dart';
+import '../../domain/entities/recurring_rule.dart';
+import '../../domain/entities/transaction_record.dart';
+import '../../domain/usecases/balance_calculator.dart';
+import '../../domain/usecases/budget_calculator.dart';
+
+class GeminiAdvisorException implements Exception {
+  const GeminiAdvisorException(this.message, {this.statusCode});
+
+  final String message;
+  final int? statusCode;
+
+  @override
+  String toString() => message;
+}
+
+class AiModelOption {
+  const AiModelOption({
+    required this.id,
+    required this.label,
+    required this.provider,
+    required this.badge,
+  });
+
+  final String id;
+  final String label;
+  final String provider;
+  final String badge;
+}
+
+enum AiResponseStyle { concise, detailed }
+
+class AiChatMessage {
+  const AiChatMessage({
+    required this.id,
+    required this.isUser,
+    required this.text,
+    required this.timestamp,
+    this.totalTokens,
+    this.modelUsed,
+  });
+
+  final String id;
+  final bool isUser;
+  final String text;
+  final DateTime timestamp;
+  final int? totalTokens;
+  final String? modelUsed;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'isUser': isUser,
+        'text': text,
+        'timestamp': timestamp.toIso8601String(),
+        if (totalTokens != null) 'totalTokens': totalTokens,
+        if (modelUsed != null) 'modelUsed': modelUsed,
+      };
+
+  static AiChatMessage? tryFromJson(Map<String, dynamic> json) {
+    final id = json['id'] as String?;
+    final isUser = json['isUser'] as bool?;
+    final text = json['text'] as String?;
+    final tsRaw = json['timestamp'] as String?;
+    if (id == null || isUser == null || text == null || tsRaw == null) {
+      return null;
+    }
+    final ts = DateTime.tryParse(tsRaw);
+    if (ts == null) return null;
+    return AiChatMessage(
+      id: id,
+      isUser: isUser,
+      text: text,
+      timestamp: ts,
+      totalTokens: (json['totalTokens'] as num?)?.toInt(),
+      modelUsed: json['modelUsed'] as String?,
+    );
+  }
+}
+
+class GeminiAdviceResult {
+  const GeminiAdviceResult({
+    required this.text,
+    required this.promptLabel,
+    required this.generatedAt,
+    this.totalTokens,
+    this.fromCache = false,
+  });
+
+  final String text;
+  final String promptLabel;
+  final DateTime generatedAt;
+  final int? totalTokens;
+  final bool fromCache;
+}
+
+class FinancialSnapshotSummary {
+  const FinancialSnapshotSummary({
+    required this.compactPromptContext,
+    required this.monthIncomeMinor,
+    required this.monthExpenseMinor,
+    required this.totalBalanceMinor,
+    required this.committedMonthlyBillsMinor,
+    required this.activeBudgetCount,
+    required this.fingerprint,
+  });
+
+  final String compactPromptContext;
+  final int monthIncomeMinor;
+  final int monthExpenseMinor;
+  final int totalBalanceMinor;
+  final int committedMonthlyBillsMinor;
+  final int activeBudgetCount;
+  final String fingerprint;
+}
+
+class GeminiAdvisorService {
+  GeminiAdvisorService({
+    FlutterSecureStorage? storage,
+  }) : _storage = storage ?? const FlutterSecureStorage();
+
+  static const String _endpoint =
+      'https://openrouter.ai/api/v1/chat/completions';
+  static const String _storageApiKeyKey = 'vaulta_openrouter_api_key_v1';
+  static const String _storageModelKey = 'vaulta_openrouter_model_v1';
+  static const String _storageStyleKey = 'vaulta_ai_response_style_v1';
+  static const String _storageChatHistoryKey = 'vaulta_ai_chat_history_v1';
+
+  static const String defaultModel = 'google/gemini-2.5-flash-lite';
+
+  static const List<AiModelOption> modelCatalog = [
+    AiModelOption(
+      id: 'google/gemini-2.5-flash-lite',
+      label: 'Gemini 2.5 Flash Lite',
+      provider: 'Google',
+      badge: 'Fast • Low Cost',
+    ),
+    AiModelOption(
+      id: 'openai/gpt-4o-mini',
+      label: 'GPT-4o Mini',
+      provider: 'OpenAI',
+      badge: 'Balanced',
+    ),
+    AiModelOption(
+      id: 'openai/gpt-4.1-mini',
+      label: 'GPT-4.1 Mini',
+      provider: 'OpenAI',
+      badge: 'Smart',
+    ),
+    AiModelOption(
+      id: 'meta-llama/llama-3.3-70b-instruct',
+      label: 'Llama 3.3 70B',
+      provider: 'Meta',
+      badge: 'Open',
+    ),
+    AiModelOption(
+      id: 'deepseek/deepseek-v4.1-flash-1017',
+      label: 'DeepSeek V4.1 Flash',
+      provider: 'DeepSeek',
+      badge: 'Fast',
+    ),
+    AiModelOption(
+      id: 'openrouter/free',
+      label: 'OpenRouter Auto Free',
+      provider: 'OpenRouter',
+      badge: 'Free',
+    ),
+  ];
+
+  static List<String> get availableModels =>
+      modelCatalog.map((m) => m.id).toList();
+
+  static AiModelOption? findModelOption(String id) {
+    for (final m in modelCatalog) {
+      if (m.id == id) return m;
+    }
+    return null;
+  }
+
+  // Pass via --dart-define=OPENROUTER_API_KEY=... or configure in Vaulta AI Settings.
+  static const String _envApiKey = String.fromEnvironment('OPENROUTER_API_KEY');
+
+  final FlutterSecureStorage _storage;
+
+  Future<String> getApiKey() async {
+    try {
+      final stored = await _storage.read(key: _storageApiKeyKey);
+      if (stored != null && stored.trim().isNotEmpty) {
+        return stored.trim();
+      }
+    } catch (_) {
+      // Ignore secure storage read issues in tests/headless environments.
+    }
+    if (_envApiKey.trim().isNotEmpty) return _envApiKey.trim();
+    return '';
+  }
+
+  Future<void> setCustomApiKey(String? key) async {
+    if (key == null || key.trim().isEmpty) {
+      await _storage.delete(key: _storageApiKeyKey);
+    } else {
+      await _storage.write(key: _storageApiKeyKey, value: key.trim());
+    }
+  }
+
+  Future<bool> hasCustomApiKey() async {
+    try {
+      final stored = await _storage.read(key: _storageApiKeyKey);
+      return stored != null && stored.trim().isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<String> getModel() async {
+    try {
+      final stored = await _storage.read(key: _storageModelKey);
+      if (stored != null &&
+          stored.trim().isNotEmpty &&
+          stored.trim() != 'google/gemini-2.0-flash-001') {
+        return stored.trim();
+      }
+    } catch (_) {}
+    return defaultModel;
+  }
+
+  Future<void> setModel(String model) async {
+    await _storage.write(key: _storageModelKey, value: model.trim());
+  }
+
+  Future<AiResponseStyle> getResponseStyle() async {
+    try {
+      final raw = await _storage.read(key: _storageStyleKey);
+      if (raw == 'detailed') return AiResponseStyle.detailed;
+    } catch (_) {}
+    return AiResponseStyle.concise;
+  }
+
+  Future<void> setResponseStyle(AiResponseStyle style) async {
+    await _storage.write(
+      key: _storageStyleKey,
+      value: style == AiResponseStyle.detailed ? 'detailed' : 'concise',
+    );
+  }
+
+  Future<List<AiChatMessage>> loadChatHistory() async {
+    try {
+      final raw = await _storage.read(key: _storageChatHistoryKey);
+      if (raw == null || raw.isEmpty) return const [];
+      final list = jsonDecode(raw) as List<dynamic>;
+      return list
+          .whereType<Map<String, dynamic>>()
+          .map(AiChatMessage.tryFromJson)
+          .whereType<AiChatMessage>()
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> saveChatHistory(List<AiChatMessage> messages) async {
+    try {
+      final trimmed =
+          messages.length > 24 ? messages.sublist(messages.length - 24) : messages;
+      await _storage.write(
+        key: _storageChatHistoryKey,
+        value: jsonEncode([for (final m in trimmed) m.toJson()]),
+      );
+    } catch (_) {
+      // Best-effort persistence.
+    }
+  }
+
+  Future<void> clearChatHistory() async {
+    try {
+      await _storage.delete(key: _storageChatHistoryKey);
+    } catch (_) {}
+  }
+
+  /// Builds a compact, token-efficient summary of the user's finances
+  /// including all budgets (with previous/yesterday periods), recent daily spend,
+  /// and top shops/merchants.
+  static FinancialSnapshotSummary buildSnapshot({
+    required List<Account> accounts,
+    required List<TransactionRecord> transactions,
+    required List<BudgetPeriodStatus> budgetStatuses,
+    required List<CategoryEntity> categories,
+    required List<RecurringRuleEntity> recurringRules,
+    required List<SalaryScheduleEntity> salarySchedules,
+    DateTime? nowOverride,
+  }) {
+    final now = nowOverride ?? DateTime.now();
+    final todayStart = DateTime(now.year, now.month, now.day);
+    final yesterdayStart = todayStart.subtract(const Duration(days: 1));
+    final monthStart = DateTime(now.year, now.month, 1);
+    final monthEnd = DateTime(now.year, now.month + 1, 0, 23, 59, 59);
+    final prevMonthStart = DateTime(now.year, now.month - 1, 1);
+    final prevMonthEnd = DateTime(now.year, now.month, 0, 23, 59, 59);
+
+    final activeAccounts = accounts.where((a) => !a.isArchived).toList();
+    var totalBalanceMinor = 0;
+    final accountSummaries = <String>[];
+    for (final acc in activeAccounts) {
+      final bal = BalanceCalculator.computeAccountBalance(acc, transactions);
+      if (!acc.type.isLiability) {
+        totalBalanceMinor += bal.currentBalanceMinor;
+      } else {
+        totalBalanceMinor -= bal.currentBalanceMinor;
+      }
+      accountSummaries.add(
+        '${acc.name}(${acc.type.name}): ${Money.format(bal.currentBalanceMinor, trimTrailingZeroDecimals: true)}',
+      );
+    }
+
+    final catById = {for (final c in categories) c.id: c.name};
+    var monthIncomeMinor = 0;
+    var monthExpenseMinor = 0;
+    var prevMonthExpenseMinor = 0;
+    var todayExpenseMinor = 0;
+    var yesterdayExpenseMinor = 0;
+    final categorySpend = <String, int>{};
+    final placeSpend = <String, ({int amount, int count})>{};
+
+    for (final tx in transactions) {
+      if (tx.isDeleted) continue;
+
+      if (tx.type == TransactionType.expense) {
+        final txDay = DateTime(
+          tx.transactionAt.year,
+          tx.transactionAt.month,
+          tx.transactionAt.day,
+        );
+        if (txDay == todayStart) {
+          todayExpenseMinor += tx.amountMinor;
+        } else if (txDay == yesterdayStart) {
+          yesterdayExpenseMinor += tx.amountMinor;
+        }
+
+        final label = (tx.locationText?.trim().isNotEmpty ?? false)
+            ? tx.locationText!.trim()
+            : ((tx.description?.trim().isNotEmpty ?? false)
+                ? tx.description!.trim()
+                : null);
+        if (label != null) {
+          final existing = placeSpend[label];
+          placeSpend[label] = (
+            amount: (existing?.amount ?? 0) + tx.amountMinor,
+            count: (existing?.count ?? 0) + 1,
+          );
+        }
+      }
+
+      if (!tx.transactionAt.isBefore(monthStart) &&
+          !tx.transactionAt.isAfter(monthEnd)) {
+        if (tx.type == TransactionType.income) {
+          monthIncomeMinor += tx.amountMinor;
+        } else if (tx.type == TransactionType.expense) {
+          monthExpenseMinor += tx.amountMinor;
+          final catName = catById[tx.categoryId] ?? 'Uncategorized';
+          categorySpend[catName] =
+              (categorySpend[catName] ?? 0) + tx.amountMinor;
+        }
+      } else if (!tx.transactionAt.isBefore(prevMonthStart) &&
+          !tx.transactionAt.isAfter(prevMonthEnd)) {
+        if (tx.type == TransactionType.expense) {
+          prevMonthExpenseMinor += tx.amountMinor;
+        }
+      }
+    }
+
+    final topCategories = categorySpend.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    final topPlaces = placeSpend.entries.toList()
+      ..sort((a, b) => b.value.amount.compareTo(a.value.amount));
+
+    final activeBills = recurringRules
+        .where(
+          (r) =>
+              r.status == RecurringStatus.active &&
+              r.type == RecurringRuleType.expectedExpense,
+        )
+        .toList()
+      ..sort((a, b) => a.nextDueDate.compareTo(b.nextDueDate));
+
+    var committedMonthlyBillsMinor = 0;
+    for (final r in activeBills) {
+      switch (r.frequency) {
+        case RecurrenceFrequency.daily:
+          committedMonthlyBillsMinor += (r.amountMinor * 30 ~/ r.intervalValue);
+        case RecurrenceFrequency.weekly:
+          committedMonthlyBillsMinor += (r.amountMinor * 4 ~/ r.intervalValue);
+        case RecurrenceFrequency.biWeekly:
+          committedMonthlyBillsMinor += (r.amountMinor * 2 ~/ r.intervalValue);
+        case RecurrenceFrequency.monthly:
+          committedMonthlyBillsMinor += (r.amountMinor ~/ r.intervalValue);
+        case RecurrenceFrequency.biMonthly:
+          committedMonthlyBillsMinor += (r.amountMinor ~/ 2);
+        case RecurrenceFrequency.quarterly:
+          committedMonthlyBillsMinor += (r.amountMinor ~/ 3);
+        case RecurrenceFrequency.halfYearly:
+          committedMonthlyBillsMinor += (r.amountMinor ~/ 6);
+        case RecurrenceFrequency.yearly:
+          committedMonthlyBillsMinor += (r.amountMinor ~/ 12);
+        case RecurrenceFrequency.customDays:
+          final days = r.intervalValue < 1 ? 1 : r.intervalValue;
+          committedMonthlyBillsMinor += (r.amountMinor * 30 ~/ days);
+      }
+    }
+
+    final activeSalaries = salarySchedules
+        .where((s) => s.status == RecurringStatus.active)
+        .toList();
+
+    final buf = StringBuffer()
+      ..writeln(
+        'Date: ${DateFormat('yyyy-MM-dd (EEE)').format(now)} | Yesterday: ${DateFormat('yyyy-MM-dd').format(yesterdayStart)}',
+      )
+      ..writeln(
+        'Net Balance: ${Money.format(totalBalanceMinor, trimTrailingZeroDecimals: true)} across ${activeAccounts.length} wallet(s)',
+      );
+    if (accountSummaries.isNotEmpty) {
+      buf.writeln('Wallets: ${accountSummaries.take(6).join(', ')}');
+    }
+    buf.writeln(
+      'This Month (${DateFormat('MMM yyyy').format(now)}): Income=${Money.format(monthIncomeMinor, trimTrailingZeroDecimals: true)}, Expense=${Money.format(monthExpenseMinor, trimTrailingZeroDecimals: true)}, PrevMonthExpense=${Money.format(prevMonthExpenseMinor, trimTrailingZeroDecimals: true)}',
+    );
+    buf.writeln(
+      'Daily Spend: Today=${Money.format(todayExpenseMinor, trimTrailingZeroDecimals: true)}, Yesterday=${Money.format(yesterdayExpenseMinor, trimTrailingZeroDecimals: true)}',
+    );
+    if (activeSalaries.isNotEmpty) {
+      final salText = activeSalaries
+          .take(4)
+          .map(
+            (s) =>
+                '${s.name}: ${Money.format(s.expectedAmountMinor, trimTrailingZeroDecimals: true)} (next ${DateFormat('dd MMM').format(s.nextDueDate)})',
+          )
+          .join('; ');
+      buf.writeln('Salary Schedules: $salText');
+    }
+    if (categories.isNotEmpty) {
+      final expCats = categories
+          .where((c) => !c.isArchived && c.type == 'expense')
+          .map((c) => c.name)
+          .toList();
+      final incCats = categories
+          .where((c) => !c.isArchived && c.type == 'income')
+          .map((c) => c.name)
+          .toList();
+      if (expCats.isNotEmpty) {
+        buf.writeln('App Expense Categories: ${expCats.join(', ')}');
+      }
+      if (incCats.isNotEmpty) {
+        buf.writeln('App Income Categories: ${incCats.join(', ')}');
+      }
+    }
+    if (topCategories.isNotEmpty) {
+      final catsText = topCategories
+          .take(8)
+          .map(
+            (e) =>
+                '${e.key}: ${Money.format(e.value, trimTrailingZeroDecimals: true)}',
+          )
+          .join(', ');
+      buf.writeln('Top Categories (This Month): $catsText');
+    }
+    if (topPlaces.isNotEmpty) {
+      final placesText = topPlaces
+          .take(10)
+          .map(
+            (e) =>
+                '${e.key}: ${Money.format(e.value.amount, trimTrailingZeroDecimals: true)} (${e.value.count}x)',
+          )
+          .join(', ');
+      buf.writeln('Top Shops/Places (All Time): $placesText');
+    }
+    if (budgetStatuses.isNotEmpty) {
+      final bText = budgetStatuses.map((s) {
+        final yest = BudgetCalculator.evaluate(
+          s.budget,
+          transactions,
+          yesterdayStart,
+        );
+        final prevPart =
+            'prev=${Money.format(s.previousSpentMinor, trimTrailingZeroDecimals: true)}';
+        final yestPart = s.budget.budgetType == BudgetType.daily
+            ? ', yesterday=${Money.format(yest.spentMinor, trimTrailingZeroDecimals: true)}/${Money.format(yest.effectiveAllowanceMinor, trimTrailingZeroDecimals: true)}'
+            : '';
+        return '${s.budget.name}(${s.budget.budgetType.name}): ${Money.format(s.spentMinor, trimTrailingZeroDecimals: true)}/${Money.format(s.effectiveAllowanceMinor, trimTrailingZeroDecimals: true)} (${s.usagePercent.toStringAsFixed(0)}%, $prevPart$yestPart)';
+      }).join('; ');
+      buf.writeln('All Active Budgets: $bText');
+    } else {
+      buf.writeln('All Active Budgets: None configured yet');
+    }
+    if (activeBills.isNotEmpty) {
+      final billText = activeBills
+          .take(8)
+          .map(
+            (b) =>
+                '${b.name}: ${Money.format(b.amountMinor, trimTrailingZeroDecimals: true)} (${b.frequency.name}, due ${DateFormat('dd MMM').format(b.nextDueDate)})',
+          )
+          .join('; ');
+      buf.writeln(
+        'Recurring Bills/EMIs (~${Money.format(committedMonthlyBillsMinor, trimTrailingZeroDecimals: true)}/mo): $billText',
+      );
+    } else {
+      buf.writeln('Recurring Bills/EMIs: None');
+    }
+
+    final fingerprint = [
+      totalBalanceMinor,
+      monthIncomeMinor,
+      monthExpenseMinor,
+      committedMonthlyBillsMinor,
+      budgetStatuses.length,
+      budgetStatuses.fold<int>(0, (s, b) => s + b.spentMinor),
+    ].join('|');
+
+    return FinancialSnapshotSummary(
+      compactPromptContext: buf.toString().trim(),
+      monthIncomeMinor: monthIncomeMinor,
+      monthExpenseMinor: monthExpenseMinor,
+      totalBalanceMinor: totalBalanceMinor,
+      committedMonthlyBillsMinor: committedMonthlyBillsMinor,
+      activeBudgetCount: budgetStatuses.length,
+      fingerprint: fingerprint,
+    );
+  }
+
+  /// Locally searches transactions & recent days for targeted user questions
+  /// (e.g., "total money I spent on XYZ shop" or "last day / yesterday budget")
+  /// without sending raw transaction history to the LLM.
+  static String buildQueryContext({
+    required String question,
+    required List<TransactionRecord> transactions,
+    required List<CategoryEntity> categories,
+    required List<Account> accounts,
+    required List<BudgetPeriodStatus> budgetStatuses,
+    DateTime? nowOverride,
+  }) {
+    final now = nowOverride ?? DateTime.now();
+    final qLower = question.toLowerCase();
+    final catById = {for (final c in categories) c.id: c.name};
+    final accById = {for (final a in accounts) a.id: a.name};
+
+    final stopWords = {
+      'what', 'whats', 'is', 'the', 'my', 'total', 'money', 'amount', 'spend',
+      'spent', 'spending', 'on', 'at', 'in', 'to', 'for', 'from', 'of', 'a',
+      'an', 'how', 'much', 'did', 'i', 'have', 'was', 'were', 'shop', 'store',
+      'place', 'merchant', 'last', 'day', 'yesterday', 'today', 'budget',
+      'budgets', 'week', 'month', 'this', 'all', 'give', 'me', 'tell', 'show',
+      'check', 'please', 'can', 'you', 'about', 'and', 'or',
+    };
+
+    final tokens = qLower
+        .replaceAll(RegExp(r'[^a-z0-9\s]'), ' ')
+        .split(RegExp(r'\s+'))
+        .where((w) => w.length >= 2 && !stopWords.contains(w))
+        .toList();
+
+    final lines = <String>[];
+
+    // 1. Keyword/shop/place/description lookup across ALL transactions
+    if (tokens.isNotEmpty) {
+      final matches = <TransactionRecord>[];
+      for (final tx in transactions) {
+        if (tx.isDeleted) continue;
+        final haystack = [
+          tx.description ?? '',
+          tx.locationText ?? '',
+          tx.notes ?? '',
+          catById[tx.categoryId] ?? '',
+          accById[tx.accountId] ?? '',
+        ].join(' ').toLowerCase();
+
+        if (tokens.any(haystack.contains)) {
+          matches.add(tx);
+        }
+      }
+
+      if (matches.isNotEmpty) {
+        matches.sort((a, b) => b.transactionAt.compareTo(a.transactionAt));
+        var expenseTotal = 0;
+        var incomeTotal = 0;
+        for (final tx in matches) {
+          if (tx.type == TransactionType.expense) {
+            expenseTotal += tx.amountMinor;
+          } else if (tx.type == TransactionType.income) {
+            incomeTotal += tx.amountMinor;
+          }
+        }
+        lines.add(
+          'MATCHED TRANSACTIONS for [${tokens.join(', ')}]: count=${matches.length}, totalExpense=${Money.format(expenseTotal, trimTrailingZeroDecimals: true)}, totalIncome=${Money.format(incomeTotal, trimTrailingZeroDecimals: true)}',
+        );
+        for (final tx in matches.take(8)) {
+          final label = (tx.locationText?.isNotEmpty ?? false)
+              ? '${tx.locationText} (${tx.description ?? catById[tx.categoryId] ?? tx.type.name})'
+              : (tx.description ?? catById[tx.categoryId] ?? tx.type.name);
+          lines.add(
+            '  - ${DateFormat('dd MMM yyyy').format(tx.transactionAt)}: $label = ${Money.format(tx.amountMinor, trimTrailingZeroDecimals: true)} [${tx.type.name}]',
+          );
+        }
+      }
+    }
+
+    // 2. Last 7 days daily breakdown if user asks about yesterday / last day / recent days
+    if (qLower.contains('yesterday') ||
+        qLower.contains('last day') ||
+        qLower.contains('previous day') ||
+        qLower.contains('daily') ||
+        qLower.contains('budget')) {
+      final today = DateTime(now.year, now.month, now.day);
+      final dayLines = <String>[];
+      for (var i = 0; i < 7; i++) {
+        final d = today.subtract(Duration(days: i));
+        var spent = 0;
+        for (final tx in transactions) {
+          if (tx.isDeleted || tx.type != TransactionType.expense) continue;
+          if (tx.transactionAt.year == d.year &&
+              tx.transactionAt.month == d.month &&
+              tx.transactionAt.day == d.day) {
+            spent += tx.amountMinor;
+          }
+        }
+        final label = i == 0
+            ? 'Today'
+            : (i == 1 ? 'Yesterday' : DateFormat('dd MMM').format(d));
+        dayLines.add(
+          '$label=${Money.format(spent, trimTrailingZeroDecimals: true)}',
+        );
+      }
+      lines.add('LAST 7 DAYS EXPENSE: ${dayLines.join(', ')}');
+
+      final yesterday = today.subtract(const Duration(days: 1));
+      if (budgetStatuses.isNotEmpty) {
+        final yestBudgets = budgetStatuses.map((s) {
+          final st = BudgetCalculator.evaluate(s.budget, transactions, yesterday);
+          return '${s.budget.name}: ${Money.format(st.spentMinor, trimTrailingZeroDecimals: true)}/${Money.format(st.effectiveAllowanceMinor, trimTrailingZeroDecimals: true)} (${st.usagePercent.toStringAsFixed(0)}%)';
+        }).join('; ');
+        lines.add(
+          'BUDGETS ON YESTERDAY (${DateFormat('dd MMM yyyy').format(yesterday)}): $yestBudgets',
+        );
+      }
+    }
+
+    return lines.join('\n');
+  }
+
+  Future<GeminiAdviceResult> askAdvisor({
+    required FinancialSnapshotSummary snapshot,
+    required String userQuestion,
+    required String promptLabel,
+    String queryContext = '',
+    List<AiChatMessage> recentHistory = const [],
+  }) async {
+    final apiKey = await getApiKey();
+    if (apiKey.isEmpty) {
+      throw const GeminiAdvisorException(
+        'No OpenRouter API key configured. Tap AI Settings to add one.',
+      );
+    }
+    final model = await getModel();
+    final style = await getResponseStyle();
+    final maxTokens = style == AiResponseStyle.detailed ? 1000 : 600;
+
+    // Include at most the last 4 messages (2 turns) to keep token usage low.
+    final trimmedHistory = recentHistory.length > 4
+        ? recentHistory.sublist(recentHistory.length - 4)
+        : recentHistory;
+
+    final extraContext =
+        queryContext.trim().isNotEmpty ? '\n\nTARGETED QUERY DATA:\n$queryContext' : '';
+
+    final styleHint = style == AiResponseStyle.detailed
+        ? 'Provide clear breakdown and helpful reasoning while staying structured.'
+        : 'Keep answers concise, crisp, and actionable.';
+
+    final messages = <Map<String, String>>[
+      {
+        'role': 'system',
+        'content':
+            'You are Vaulta AI, a smart personal finance assistant inside the Vaulta wallet app. '
+                'Respond naturally to the user\'s message. '
+                'If the user only says hi/hello or makes casual small talk, greet them briefly and ask how you can help — do NOT dump a full financial report unless asked. '
+                'When the user asks about their finances, salary, budgets (including yesterday/last day), bills, or spending at a specific shop/place, '
+                'use ONLY the exact numbers in LIVE USER SNAPSHOT and TARGETED QUERY DATA. '
+                '$styleHint '
+                'Format cleanly with **bold headings** and `- ` bullets.\n\n'
+                'LIVE USER SNAPSHOT:\n${snapshot.compactPromptContext}$extraContext',
+      },
+      for (final msg in trimmedHistory)
+        {
+          'role': msg.isUser ? 'user' : 'assistant',
+          'content': msg.text,
+        },
+      {
+        'role': 'user',
+        'content': userQuestion,
+      },
+    ];
+
+    final body = {
+      'model': model,
+      'messages': messages,
+      'temperature': 0.4,
+      'max_tokens': maxTokens,
+    };
+
+    final client = HttpClient();
+    try {
+      client.connectionTimeout = const Duration(seconds: 15);
+      final req = await client.postUrl(Uri.parse(_endpoint));
+      req.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $apiKey');
+      req.headers.set('HTTP-Referer', 'https://vaulta.app');
+      req.headers.set('X-Title', 'Vaulta Wallet AI');
+      req.add(utf8.encode(jsonEncode(body)));
+
+      final res = await req.close().timeout(const Duration(seconds: 30));
+      final rawBody = await res.transform(utf8.decoder).join();
+      final parsed = parseResponsePayload(rawBody, statusCode: res.statusCode);
+      return GeminiAdviceResult(
+        text: parsed.$1,
+        promptLabel: promptLabel,
+        generatedAt: DateTime.now(),
+        totalTokens: parsed.$2,
+        fromCache: false,
+      );
+    } on GeminiAdvisorException {
+      rethrow;
+    } on SocketException {
+      throw const GeminiAdvisorException(
+        'No internet connection. Vaulta AI requires network access.',
+      );
+    } catch (e) {
+      throw GeminiAdvisorException('AI request failed: $e');
+    } finally {
+      client.close(force: false);
+    }
+  }
+
+  /// Parses OpenRouter `/chat/completions` JSON response and returns `(text, totalTokens)`.
+  static (String, int?) parseResponsePayload(
+    String rawBody, {
+    int statusCode = 200,
+  }) {
+    Map<String, dynamic> decoded;
+    try {
+      decoded = jsonDecode(rawBody) as Map<String, dynamic>;
+    } catch (_) {
+      throw GeminiAdvisorException(
+        'Unexpected response from OpenRouter (HTTP $statusCode).',
+        statusCode: statusCode,
+      );
+    }
+
+    if (statusCode < 200 || statusCode >= 300 || decoded.containsKey('error')) {
+      final errObj = decoded['error'] as Map<String, dynamic>?;
+      final msg = errObj?['message'] as String? ??
+          'OpenRouter API error (HTTP $statusCode).';
+      throw GeminiAdvisorException(msg, statusCode: statusCode);
+    }
+
+    final choices = decoded['choices'] as List<dynamic>?;
+    if (choices == null || choices.isEmpty) {
+      throw const GeminiAdvisorException(
+        'AI returned no suggestions. Please try again.',
+      );
+    }
+
+    final first = choices.first as Map<String, dynamic>;
+    final message = first['message'] as Map<String, dynamic>?;
+    final text = (message?['content'] as String? ?? '').trim();
+
+    if (text.isEmpty) {
+      throw const GeminiAdvisorException(
+        'AI returned an empty response. Please try a different question.',
+      );
+    }
+
+    final usage = decoded['usage'] as Map<String, dynamic>?;
+    final totalTokens = (usage?['total_tokens'] as num?)?.toInt();
+    return (text, totalTokens);
+  }
+}

@@ -504,12 +504,16 @@ class _ManageCategoriesTagsScreenState
                               color: locColor,
                             ),
                             const SizedBox(width: 4),
-                            Text(
-                              'Suggested ${loc.formattedTimeWindow()}',
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
-                                color: locColor,
+                            Flexible(
+                              child: Text(
+                                'Suggested ${loc.formattedTimeWindow()}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: locColor,
+                                ),
                               ),
                             ),
                           ],
@@ -627,15 +631,17 @@ class _TabChip extends StatelessWidget {
             color: selected ? accent : Colors.transparent,
             borderRadius: BorderRadius.circular(VaultaRadii.pill),
           ),
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-              color: selected ? Colors.white : colors.textSecondary,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              maxLines: 1,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                color: selected ? Colors.white : colors.textSecondary,
+              ),
             ),
           ),
         ),
