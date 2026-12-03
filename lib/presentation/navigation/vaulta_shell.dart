@@ -1,0 +1,398 @@
+import 'dart:ui';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/providers/app_providers.dart';
+import '../../core/router/vaulta_page_route.dart';
+import '../../core/theme/vaulta_theme.dart';
+import '../../core/utils/money.dart';
+import '../../domain/entities/transaction_record.dart';
+import '../../domain/usecases/budget_calculator.dart';
+import '../activity/activity_screen.dart';
+import '../budgets/budgets_screen.dart';
+import '../dashboard/dashboard_screen.dart';
+import '../insights/insights_screen.dart';
+import '../settings/settings_screen.dart';
+import '../transactions/add_transaction_screen.dart';
+import '../wallets/add_edit_account_screen.dart';
+import '../wallets/wallets_screen.dart';
+import '../widgets/glass_card.dart';
+
+/// 5-tab floating glassmorphic navigation shell with smooth animated transitions
+/// (Home, Wallets, Add, Budgets, Activity).
+class VaultaShell extends ConsumerStatefulWidget {
+  const VaultaShell({super.key});
+
+  @override
+  ConsumerState<VaultaShell> createState() => _VaultaShellState();
+}
+
+class _VaultaShellState extends ConsumerState<VaultaShell> {
+  int _selectedIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(() async {
+      final alertsEnabled = ref.read(budgetAlertsProvider) ||
+          ref.read(billAlertsProvider) ||
+          ref.read(salaryAlertsProvider);
+      if (alertsEnabled) {
+        await ref.read(notificationServiceProvider).requestPermission();
+      }
+      await ref
+          .read(budgetRepositoryProvider)
+          .archiveExpiredCustomBudgets(DateTime.now());
+      await ref.read(recurringRepositoryProvider).processDueAutoDebits();
+    });
+  }
+
+  Future<void> _dispatchBudgetThresholdNotifications(
+    List<BudgetPeriodStatus> statuses,
+  ) async {
+    if (!ref.read(budgetAlertsProvider)) return;
+    final budgetRepo = ref.read(budgetRepositoryProvider);
+    final notif = ref.read(notificationServiceProvider);
+    final quietHours = ref.read(quietHoursProvider);
+
+    for (final status in statuses) {
+      final newlyCrossed = await budgetRepo.recordNewThresholdAlerts(status);
+      if (newlyCrossed.isEmpty) continue;
+      final highest = newlyCrossed.last;
+      await notif.showInstantAlert(
+        id: status.budget.id.hashCode ^ highest,
+        title: '${status.budget.name} reached $highest%',
+        body:
+            'Spent ${Money.format(status.spentMinor, trimTrailingZeroDecimals: true)} of ${Money.format(status.effectiveAllowanceMinor, trimTrailingZeroDecimals: true)}.',
+        respectQuietHours: quietHours,
+      );
+    }
+  }
+
+  void _openAddTransaction([TransactionType type = TransactionType.expense]) {
+    final accounts = ref.read(accountsStreamProvider).value ?? const [];
+    final hasActiveWallet = accounts.any((a) => !a.isArchived);
+    if (!hasActiveWallet) {
+      showDialog<void>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Wallet Required'),
+          content: const Text(
+            'Please add your first wallet (bank, cash, or card) before creating a transaction.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              onPressed: () {
+                Navigator.pop(ctx);
+                Navigator.of(context).push(
+                  VaultaPageRoute(
+                    builder: (_) => const AddEditAccountScreen(),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Add Wallet'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    Navigator.of(context).push(
+      VaultaPageRoute(
+        builder: (_) => AddTransactionScreen(initialType: type),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen<List<BudgetPeriodStatus>>(budgetStatusesProvider, (_, next) {
+      _dispatchBudgetThresholdNotifications(next);
+    });
+
+    final disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final themeMode = ref.watch(themeModeProvider);
+
+    return VaultaBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        extendBody: true,
+        appBar: AppBar(
+          title: Text('Vaulta', style: Theme.of(context).textTheme.titleLarge),
+          actions: [
+            IconButton(
+              tooltip: 'Analytics & Reports',
+              onPressed: () => Navigator.of(context).push(
+                VaultaPageRoute(builder: (_) => const InsightsScreen()),
+              ),
+              icon: const Icon(Icons.bar_chart_rounded),
+            ),
+            IconButton(
+              tooltip: 'Toggle Light/Dark Theme',
+              onPressed: () => ref.read(themeModeProvider.notifier).toggle(),
+              icon: Icon(
+                themeMode == ThemeMode.dark
+                    ? Icons.light_mode_rounded
+                    : Icons.dark_mode_rounded,
+              ),
+            ),
+            IconButton(
+              tooltip: 'Settings & Privacy',
+              onPressed: () => Navigator.of(context).push(
+                VaultaPageRoute(builder: (_) => const SettingsScreen()),
+              ),
+              icon: const Icon(Icons.settings_outlined),
+            ),
+          ],
+        ),
+        body: SafeArea(
+          bottom: false,
+          child: AnimatedSwitcher(
+            duration: disableAnimations
+                ? Duration.zero
+                : const Duration(milliseconds: 260),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            transitionBuilder: (child, animation) {
+              if (disableAnimations) return child;
+              final offsetAnimation = Tween<Offset>(
+                begin: const Offset(0, 0.03),
+                end: Offset.zero,
+              ).animate(animation);
+              return FadeTransition(
+                opacity: animation,
+                child: SlideTransition(position: offsetAnimation, child: child),
+              );
+            },
+            child: KeyedSubtree(
+              key: ValueKey(_selectedIndex),
+              child: _buildTabBody(_selectedIndex),
+            ),
+          ),
+        ),
+        bottomNavigationBar: _FloatingGlassNav(
+          selectedIndex: _selectedIndex,
+          onSelect: (i) => setState(() => _selectedIndex = i),
+          onAddTap: () => _openAddTransaction(TransactionType.expense),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTabBody(int index) {
+    switch (index) {
+      case 0:
+        return DashboardScreen(
+          onNavigateToTab: (i) => setState(() => _selectedIndex = i),
+        );
+      case 1:
+        return const WalletsScreen();
+      case 2:
+        return const BudgetsScreen();
+      default:
+        return const ActivityScreen();
+    }
+  }
+}
+
+/// Sculpted liquid-glass floating dock matching the reference silhouette:
+/// rounded pill ends, smooth raised center dome around the `+` orb,
+/// iridescent rim stroke, and frosted active-tab glass tile.
+class _FloatingGlassNav extends StatelessWidget {
+  const _FloatingGlassNav({
+    required this.selectedIndex,
+    required this.onSelect,
+    required this.onAddTap,
+  });
+
+  final int selectedIndex;
+  final ValueChanged<int> onSelect;
+  final VoidCallback onAddTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.vaultaColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final barColor = isDark
+        ? Colors.white.withValues(alpha: 0.09)
+        : Colors.white;
+    final borderColor = isDark
+        ? Colors.white.withValues(alpha: 0.22)
+        : const Color(0xFFE2E8F0);
+
+    Widget bar = Container(
+      height: 66,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        color: barColor,
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: borderColor, width: 1.0),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.34 : 0.08),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceAround,
+        children: [
+          _NavButton(
+            label: 'Home',
+            icon: Icons.home_outlined,
+            activeIcon: Icons.home_rounded,
+            selected: selectedIndex == 0,
+            onTap: () => onSelect(0),
+          ),
+          _NavButton(
+            label: 'Wallets',
+            icon: Icons.account_balance_wallet_outlined,
+            activeIcon: Icons.account_balance_wallet_rounded,
+            selected: selectedIndex == 1,
+            onTap: () => onSelect(1),
+          ),
+          GestureDetector(
+            onTap: onAddTap,
+            child: Semantics(
+              label: 'Add transaction',
+              button: true,
+              child: Container(
+                width: 48,
+                height: 48,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: colors.primaryAccent,
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.32),
+                    width: 1.0,
+                  ),
+                ),
+                child: const Icon(
+                  Icons.add_rounded,
+                  color: Colors.white,
+                  size: 26,
+                ),
+              ),
+            ),
+          ),
+          _NavButton(
+            label: 'Budget',
+            icon: Icons.pie_chart_outline_rounded,
+            activeIcon: Icons.pie_chart_rounded,
+            selected: selectedIndex == 2,
+            onTap: () => onSelect(2),
+          ),
+          _NavButton(
+            label: 'Activity',
+            icon: Icons.event_available_outlined,
+            activeIcon: Icons.event_available_rounded,
+            selected: selectedIndex == 3,
+            onTap: () => onSelect(3),
+          ),
+        ],
+      ),
+    );
+
+    if (isDark && !disableAnimations) {
+      bar = ClipRRect(
+        borderRadius: BorderRadius.circular(26),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+          child: bar,
+        ),
+      );
+    }
+
+    return SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+        child: bar,
+      ),
+    );
+  }
+}
+
+class _NavButton extends StatelessWidget {
+  const _NavButton({
+    required this.label,
+    required this.icon,
+    required this.activeIcon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final IconData activeIcon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.vaultaColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final color = selected
+        ? (isDark ? Colors.white : colors.primaryAccent)
+        : colors.textSecondary;
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AnimatedScale(
+              scale: selected ? 1.08 : 1.0,
+              duration: disableAnimations
+                  ? Duration.zero
+                  : const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              child: Icon(
+                selected ? activeIcon : icon,
+                color: selected ? colors.primaryAccent : color,
+                size: 22,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: color,
+              ),
+            ),
+            const SizedBox(height: 2),
+            AnimatedContainer(
+              duration: disableAnimations
+                  ? Duration.zero
+                  : const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              width: selected ? 18 : 0,
+              height: 3,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(2),
+                color: colors.primaryAccent,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

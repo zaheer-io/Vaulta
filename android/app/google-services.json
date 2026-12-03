@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "745357616768",
+    "project_id": "vaulta-7706b",
+    "storage_bucket": "vaulta-7706b.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:745357616768:android:9e1a8b20ea1cf2e4b46865",
+        "android_client_info": {
+          "package_name": "com.vaulta.app.vaulta"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAFPMA_FoTcUI3zTe8GCWBkPczXhxMfDRw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

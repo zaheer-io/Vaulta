@@ -1,0 +1,508 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // All user data is strictly isolated under /users/{uid}/...
+    //
+    // Collection: /users/{uid}/profile/{docId}
+    // Fields:
+    //   - displayName: string (required, 1..80 chars)
+    //   - tagline: string (required, 0..80 chars)
+    //   - avatarColor: int (required)
+    //   - avatarIconIndex: int (required, 0..1000)
+    //   - monthlySavingsGoalMinor: int (required, >= 0)
+    //   - currencyCode: string (required, 3..5 chars)
+    //   - updatedAt: timestamp | ISO-8601 string (required)
+    //
+    // Collection: /users/{uid}/accounts/{accountId}
+    // Fields:
+    //   - id: string (required, immutable, == accountId)
+    //   - name: string (required, 1..80 chars)
+    //   - type: string (required, 'bank'|'cash'|'creditCard'|'debitLinked'|'other')
+    //   - openingBalanceMinor: int (required)
+    //   - currencyCode: string (required, 3..5 chars)
+    //   - institutionName: string | null (optional, 0..100 chars)
+    //   - cardSuffix: string | null (optional, 0..16 chars)
+    //   - creditLimitMinor: int | null (optional, >= 0)
+    //   - billingDay: int | null (optional, 1..31)
+    //   - dueDay: int | null (optional, 1..31)
+    //   - colorValue: int (required)
+    //   - iconName: string | null (optional, 1..64 chars)
+    //   - includeInTotal: bool (required)
+    //   - isArchived: bool (required)
+    //   - createdAt: timestamp | ISO-8601 string (required, immutable)
+    //   - updatedAt: timestamp | ISO-8601 string (required)
+    //
+    // Collection: /users/{uid}/categories/{categoryId}
+    // Fields:
+    //   - id: string (required, immutable, == categoryId)
+    //   - name: string (required, 1..60 chars)
+    //   - type: string (required, 'income'|'expense')
+    //   - parentId: string | null (optional, 1..128 chars)
+    //   - icon: string (required, 1..64 chars)
+    //   - color: int (required)
+    //   - sortOrder: int (required, 0..100000)
+    //   - isDefault: bool (required)
+    //   - isArchived: bool (optional)
+    //
+    // Collection: /users/{uid}/tags/{tagId}
+    // Fields:
+    //   - id: string (required, immutable, == tagId)
+    //   - name: string (required, 1..40 chars)
+    //   - color: int (required)
+    //   - createdAt: timestamp | ISO-8601 string | null (optional, immutable)
+    //
+    // Collection: /users/{uid}/transactions/{txId}
+    // Fields:
+    //   - id: string (required, immutable, == txId)
+    //   - type: string (required, 'income'|'expense'|'transfer'|'adjustment'|'creditCardSettlement')
+    //   - amountMinor: int (required, >= 0)
+    //   - currencyCode: string (required, 3..5 chars)
+    //   - accountId: string (required, 1..128 chars)
+    //   - destinationAccountId: string | null (optional, 1..128 chars)
+    //   - categoryId: string | null (optional, 1..128 chars)
+    //   - description: string | null (optional, 0..200 chars)
+    //   - notes: string | null (optional, 0..2000 chars)
+    //   - location: string | null (optional, 0..200 chars)
+    //   - tagIds: list (required, max 30 items)
+    //   - isDeleted: bool (required)
+    //   - deletedAt: timestamp | ISO-8601 string | null (optional)
+    //   - transactionAt: timestamp | ISO-8601 string (required)
+    //   - createdAt: timestamp | ISO-8601 string (required, immutable)
+    //   - updatedAt: timestamp | ISO-8601 string (required)
+    //
+    // Collection: /users/{uid}/budgets/{budgetId}
+    // Fields:
+    //   - id: string (required, immutable, == budgetId)
+    //   - name: string (required, 1..80 chars)
+    //   - budgetType: string (required, 'monthlyOverall'|'categorySpecific'|'weekly'|'daily'|'custom')
+    //   - amountMinor: int (required, >= 0)
+    //   - categoryId: string | null (optional, 1..128 chars)
+    //   - startDate: timestamp | ISO-8601 string (required)
+    //   - endDate: timestamp | ISO-8601 string | null (optional)
+    //   - recurrenceRule: string | null (optional, 0..2000 chars)
+    //   - rolloverEnabled: bool (required)
+    //   - rolloverCapMinor: int | null (optional, >= 0)
+    //   - notificationThresholds: list | string (required, max 10 items or comma-separated string 0..100 chars)
+    //   - isActive: bool (required)
+    //   - createdAt: timestamp | ISO-8601 string (required, immutable)
+    //   - updatedAt: timestamp | ISO-8601 string (required)
+    //
+    // Collection: /users/{uid}/recurring_rules/{ruleId}
+    // Fields:
+    //   - id: string (required, immutable, == ruleId)
+    //   - name: string (required, 1..80 chars)
+    //   - type: string (required, 'expectedIncome'|'expectedExpense')
+    //   - amountMinor: int (required, >= 0)
+    //   - accountId: string (required, 1..128 chars)
+    //   - categoryId: string (required, 1..128 chars)
+    //   - frequency: string (required, 'daily'|'weekly'|'biWeekly'|'monthly'|'biMonthly'|'quarterly'|'halfYearly'|'yearly'|'customDays')
+    //   - intervalValue: int (required, 1..3650)
+    //   - startDate: timestamp | ISO-8601 string (required)
+    //   - nextDueDate: timestamp | ISO-8601 string (required)
+    //   - endDate: timestamp | ISO-8601 string | null (optional)
+    //   - autoCreateEnabled: bool (required)
+    //   - status: string (required, 'active'|'paused'|'cancelled')
+    //   - createdAt: timestamp | ISO-8601 string (required, immutable)
+    //   - updatedAt: timestamp | ISO-8601 string (required)
+    //
+    // Collection: /users/{uid}/salary_schedules/{scheduleId}
+    // Fields:
+    //   - id: string (required, immutable, == scheduleId)
+    //   - name: string (required, 1..80 chars)
+    //   - expectedAmountMinor: int (required, >= 0)
+    //   - accountId: string (required, 1..128 chars)
+    //   - categoryId: string (required, 1..128 chars)
+    //   - recurrenceRule: string (required, 1..2000 chars)
+    //   - nextDueDate: timestamp | ISO-8601 string (required)
+    //   - reminderConfiguration: string | null (optional, 0..2000 chars)
+    //   - status: string (required, 'active'|'paused')
+    //   - createdAt: timestamp | ISO-8601 string (required, immutable)
+    //   - updatedAt: timestamp | ISO-8601 string (required)
+    //
+    // Collection: /users/{uid}/locations/{locationId}
+    // Fields:
+    //   - id: string (required, immutable, == locationId, 1..128 chars)
+    //   - name: string (required, 1..120 chars)
+    //   - address: string | null (optional, 0..300 chars)
+    //   - color: int (required)
+    //   - startMinutes: int | null (optional, 0..1439)
+    //   - endMinutes: int | null (optional, 0..1439)
+    //   - updatedAt: timestamp | ISO-8601 string | null (optional)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isAuthenticated() && request.auth.uid == uid;
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) || data[field] == null || isValidString(data[field], minLen, maxLen);
+    }
+
+    function isOptionalInt(data, field) {
+      return !(field in data) || data[field] == null || data[field] is int;
+    }
+
+    function isOptionalIntRange(data, field, minVal, maxVal) {
+      return !(field in data) || data[field] == null ||
+        (data[field] is int && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isValidIsoDateString(val) {
+      return val is string &&
+        val.size() >= 10 &&
+        val.size() <= 40 &&
+        val.matches("^\\d{4}-\\d{2}-\\d{2}.*");
+    }
+
+    function isValidTimestampOrDate(val) {
+      return val is timestamp || isValidIsoDateString(val);
+    }
+
+    function isOptionalTimestampOrDate(data, field) {
+      return !(field in data) || data[field] == null || isValidTimestampOrDate(data[field]);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidProfile(data) {
+      let allowed = [
+        'displayName', 'tagline', 'avatarColor', 'avatarIconIndex',
+        'monthlySavingsGoalMinor', 'currencyCode', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, allowed) &&
+        isValidString(data.displayName, 1, 80) &&
+        isValidString(data.tagline, 0, 80) &&
+        data.avatarColor is int &&
+        data.avatarIconIndex is int && data.avatarIconIndex >= 0 && data.avatarIconIndex <= 1000 &&
+        data.monthlySavingsGoalMinor is int && data.monthlySavingsGoalMinor >= 0 &&
+        isValidString(data.currencyCode, 3, 5) &&
+        isValidTimestampOrDate(data.updatedAt);
+    }
+
+    function isValidAccount(data, accountId) {
+      let required = [
+        'id', 'name', 'type', 'openingBalanceMinor', 'currencyCode',
+        'colorValue', 'includeInTotal', 'isArchived', 'createdAt', 'updatedAt'
+      ];
+      let allowed = [
+        'id', 'name', 'type', 'openingBalanceMinor', 'currencyCode',
+        'institutionName', 'cardSuffix', 'creditLimitMinor', 'billingDay',
+        'dueDay', 'colorValue', 'iconName', 'includeInTotal', 'isArchived',
+        'createdAt', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, required) &&
+        isValidString(data.id, 1, 128) && data.id == accountId &&
+        isValidString(data.name, 1, 80) &&
+        data.type in ['bank', 'cash', 'creditCard', 'debitLinked', 'other'] &&
+        data.openingBalanceMinor is int &&
+        isValidString(data.currencyCode, 3, 5) &&
+        isOptionalString(data, 'institutionName', 0, 100) &&
+        isOptionalString(data, 'cardSuffix', 0, 16) &&
+        isOptionalInt(data, 'creditLimitMinor') &&
+        (!('creditLimitMinor' in data) || data.creditLimitMinor == null || data.creditLimitMinor >= 0) &&
+        isOptionalIntRange(data, 'billingDay', 1, 31) &&
+        isOptionalIntRange(data, 'dueDay', 1, 31) &&
+        data.colorValue is int &&
+        isOptionalString(data, 'iconName', 1, 64) &&
+        data.includeInTotal is bool &&
+        data.isArchived is bool &&
+        isValidTimestampOrDate(data.createdAt) &&
+        isValidTimestampOrDate(data.updatedAt);
+    }
+
+    function isValidCategory(data, categoryId) {
+      let required = [
+        'id', 'name', 'type', 'icon', 'color', 'sortOrder', 'isDefault'
+      ];
+      let allowed = [
+        'id', 'name', 'type', 'parentId', 'icon', 'color',
+        'sortOrder', 'isDefault', 'isArchived'
+      ];
+      return hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, required) &&
+        isValidString(data.id, 1, 128) && data.id == categoryId &&
+        isValidString(data.name, 1, 60) &&
+        data.type in ['income', 'expense'] &&
+        isOptionalString(data, 'parentId', 1, 128) &&
+        isValidString(data.icon, 1, 64) &&
+        data.color is int &&
+        data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 100000 &&
+        data.isDefault is bool &&
+        (!('isArchived' in data) || data.isArchived is bool);
+    }
+
+    function isValidTag(data, tagId) {
+      let required = ['id', 'name', 'color'];
+      let allowed = ['id', 'name', 'color', 'createdAt'];
+      return hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, required) &&
+        isValidString(data.id, 1, 128) && data.id == tagId &&
+        isValidString(data.name, 1, 40) &&
+        data.color is int &&
+        isOptionalTimestampOrDate(data, 'createdAt');
+    }
+
+    function isValidTransaction(data, txId) {
+      let required = [
+        'id', 'type', 'amountMinor', 'currencyCode', 'accountId',
+        'tagIds', 'isDeleted', 'transactionAt', 'createdAt', 'updatedAt'
+      ];
+      let allowed = [
+        'id', 'type', 'amountMinor', 'currencyCode', 'accountId',
+        'destinationAccountId', 'categoryId', 'description', 'notes',
+        'location', 'tagIds', 'isDeleted', 'deletedAt', 'transactionAt',
+        'createdAt', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, required) &&
+        isValidString(data.id, 1, 128) && data.id == txId &&
+        data.type in ['income', 'expense', 'transfer', 'adjustment', 'creditCardSettlement'] &&
+        data.amountMinor is int && data.amountMinor >= 0 &&
+        isValidString(data.currencyCode, 3, 5) &&
+        isValidString(data.accountId, 1, 128) &&
+        isOptionalString(data, 'destinationAccountId', 1, 128) &&
+        isOptionalString(data, 'categoryId', 1, 128) &&
+        isOptionalString(data, 'description', 0, 200) &&
+        isOptionalString(data, 'notes', 0, 2000) &&
+        isOptionalString(data, 'location', 0, 200) &&
+        data.tagIds is list && data.tagIds.size() <= 30 &&
+        data.isDeleted is bool &&
+        isOptionalTimestampOrDate(data, 'deletedAt') &&
+        isValidTimestampOrDate(data.transactionAt) &&
+        isValidTimestampOrDate(data.createdAt) &&
+        isValidTimestampOrDate(data.updatedAt);
+    }
+
+    function isValidBudget(data, budgetId) {
+      let required = [
+        'id', 'name', 'budgetType', 'amountMinor', 'startDate',
+        'rolloverEnabled', 'notificationThresholds', 'isActive',
+        'createdAt', 'updatedAt'
+      ];
+      let allowed = [
+        'id', 'name', 'budgetType', 'amountMinor', 'categoryId',
+        'startDate', 'endDate', 'recurrenceRule', 'rolloverEnabled',
+        'rolloverCapMinor', 'notificationThresholds', 'isActive',
+        'createdAt', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, required) &&
+        isValidString(data.id, 1, 128) && data.id == budgetId &&
+        isValidString(data.name, 1, 80) &&
+        data.budgetType in ['monthlyOverall', 'categorySpecific', 'weekly', 'daily', 'custom'] &&
+        data.amountMinor is int && data.amountMinor >= 0 &&
+        isOptionalString(data, 'categoryId', 1, 128) &&
+        isValidTimestampOrDate(data.startDate) &&
+        isOptionalTimestampOrDate(data, 'endDate') &&
+        isOptionalString(data, 'recurrenceRule', 0, 2000) &&
+        data.rolloverEnabled is bool &&
+        isOptionalInt(data, 'rolloverCapMinor') &&
+        (!('rolloverCapMinor' in data) || data.rolloverCapMinor == null || data.rolloverCapMinor >= 0) &&
+        ((data.notificationThresholds is list && data.notificationThresholds.size() <= 10) || isValidString(data.notificationThresholds, 0, 100)) &&
+        data.isActive is bool &&
+        isValidTimestampOrDate(data.createdAt) &&
+        isValidTimestampOrDate(data.updatedAt);
+    }
+
+    function isValidRecurringRule(data, ruleId) {
+      let required = [
+        'id', 'name', 'type', 'amountMinor', 'accountId', 'categoryId',
+        'frequency', 'intervalValue', 'startDate', 'nextDueDate',
+        'autoCreateEnabled', 'status', 'createdAt', 'updatedAt'
+      ];
+      let allowed = [
+        'id', 'name', 'type', 'amountMinor', 'accountId', 'categoryId',
+        'frequency', 'intervalValue', 'startDate', 'nextDueDate', 'endDate',
+        'autoCreateEnabled', 'status', 'createdAt', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, required) &&
+        isValidString(data.id, 1, 128) && data.id == ruleId &&
+        isValidString(data.name, 1, 80) &&
+        data.type in ['expectedIncome', 'expectedExpense'] &&
+        data.amountMinor is int && data.amountMinor >= 0 &&
+        isValidString(data.accountId, 1, 128) &&
+        isValidString(data.categoryId, 1, 128) &&
+        data.frequency in [
+          'daily', 'weekly', 'biWeekly', 'monthly', 'biMonthly',
+          'quarterly', 'halfYearly', 'yearly', 'customDays'
+        ] &&
+        data.intervalValue is int && data.intervalValue >= 1 && data.intervalValue <= 3650 &&
+        isValidTimestampOrDate(data.startDate) &&
+        isValidTimestampOrDate(data.nextDueDate) &&
+        isOptionalTimestampOrDate(data, 'endDate') &&
+        data.autoCreateEnabled is bool &&
+        data.status in ['active', 'paused', 'cancelled'] &&
+        isValidTimestampOrDate(data.createdAt) &&
+        isValidTimestampOrDate(data.updatedAt);
+    }
+
+    function isValidSalarySchedule(data, scheduleId) {
+      let required = [
+        'id', 'name', 'expectedAmountMinor', 'accountId', 'categoryId',
+        'recurrenceRule', 'nextDueDate', 'status', 'createdAt', 'updatedAt'
+      ];
+      let allowed = [
+        'id', 'name', 'expectedAmountMinor', 'accountId', 'categoryId',
+        'recurrenceRule', 'nextDueDate', 'reminderConfiguration', 'status',
+        'createdAt', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, required) &&
+        isValidString(data.id, 1, 128) && data.id == scheduleId &&
+        isValidString(data.name, 1, 80) &&
+        data.expectedAmountMinor is int && data.expectedAmountMinor >= 0 &&
+        isValidString(data.accountId, 1, 128) &&
+        isValidString(data.categoryId, 1, 128) &&
+        isValidString(data.recurrenceRule, 1, 2000) &&
+        isValidTimestampOrDate(data.nextDueDate) &&
+        isOptionalString(data, 'reminderConfiguration', 0, 2000) &&
+        data.status in ['active', 'paused'] &&
+        isValidTimestampOrDate(data.createdAt) &&
+        isValidTimestampOrDate(data.updatedAt);
+    }
+
+    function isValidLocation(data, locationId) {
+      let required = ['id', 'name', 'color'];
+      let allowed = [
+        'id', 'name', 'address', 'color', 'startMinutes', 'endMinutes', 'updatedAt'
+      ];
+      return hasOnlyAllowedFields(data, allowed) &&
+        hasRequiredFields(data, required) &&
+        isValidString(data.id, 1, 128) && data.id == locationId &&
+        isValidString(data.name, 1, 120) &&
+        isOptionalString(data, 'address', 0, 300) &&
+        data.color is int &&
+        isOptionalIntRange(data, 'startMinutes', 0, 1439) &&
+        isOptionalIntRange(data, 'endMinutes', 0, 1439) &&
+        isOptionalTimestampOrDate(data, 'updatedAt');
+    }
+
+    // ===============================================================
+    // Match Rules
+    // ===============================================================
+
+    // Default deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    match /users/{uid} {
+      // User-scoped collections: only the authenticated owner may read or write.
+
+      match /profile/{docId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidProfile(request.resource.data);
+        allow update: if isOwner(uid) && isValidProfile(request.resource.data);
+        allow delete: if isOwner(uid);
+      }
+
+      match /accounts/{accountId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidAccount(request.resource.data, accountId);
+        allow update: if isOwner(uid) &&
+          isValidAccount(request.resource.data, accountId) &&
+          areImmutableFieldsUnchanged(['id', 'createdAt']);
+        allow delete: if isOwner(uid);
+      }
+
+      match /categories/{categoryId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidCategory(request.resource.data, categoryId);
+        allow update: if isOwner(uid) &&
+          isValidCategory(request.resource.data, categoryId) &&
+          areImmutableFieldsUnchanged(['id']);
+        allow delete: if isOwner(uid);
+      }
+
+      match /tags/{tagId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidTag(request.resource.data, tagId);
+        allow update: if isOwner(uid) &&
+          isValidTag(request.resource.data, tagId) &&
+          areImmutableFieldsUnchanged(['id', 'createdAt']);
+        allow delete: if isOwner(uid);
+      }
+
+      match /transactions/{txId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidTransaction(request.resource.data, txId);
+        allow update: if isOwner(uid) &&
+          isValidTransaction(request.resource.data, txId) &&
+          areImmutableFieldsUnchanged(['id', 'createdAt']);
+        allow delete: if isOwner(uid);
+      }
+
+      match /budgets/{budgetId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidBudget(request.resource.data, budgetId);
+        allow update: if isOwner(uid) &&
+          isValidBudget(request.resource.data, budgetId) &&
+          areImmutableFieldsUnchanged(['id', 'createdAt']);
+        allow delete: if isOwner(uid);
+      }
+
+      match /recurring_rules/{ruleId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidRecurringRule(request.resource.data, ruleId);
+        allow update: if isOwner(uid) &&
+          isValidRecurringRule(request.resource.data, ruleId) &&
+          areImmutableFieldsUnchanged(['id', 'createdAt']);
+        allow delete: if isOwner(uid);
+      }
+
+      match /salary_schedules/{scheduleId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidSalarySchedule(request.resource.data, scheduleId);
+        allow update: if isOwner(uid) &&
+          isValidSalarySchedule(request.resource.data, scheduleId) &&
+          areImmutableFieldsUnchanged(['id', 'createdAt']);
+        allow delete: if isOwner(uid);
+      }
+
+      match /locations/{locationId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && isValidLocation(request.resource.data, locationId);
+        allow update: if isOwner(uid) &&
+          isValidLocation(request.resource.data, locationId) &&
+          areImmutableFieldsUnchanged(['id']);
+        allow delete: if isOwner(uid);
+      }
+    }
+  }
+}
