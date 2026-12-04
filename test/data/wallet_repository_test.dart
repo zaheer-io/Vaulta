@@ -124,5 +124,29 @@ void main() {
     expect(await repo.getTagIdsForTransaction(tx.id), isEmpty);
     expect((await repo.getTransactions()).length, 1);
   });
+
+  test('softDeleteTransaction bumps updatedAt so cloud sync pushes deletion',
+      () async {
+    final cash = await repo.createAccount(
+      name: 'Cash',
+      type: AccountType.cash,
+      openingBalanceMinor: 50000,
+    );
+    final tx = await repo.saveTransaction(
+      type: TransactionType.expense,
+      amountMinor: 1000,
+      accountId: cash.id,
+      categoryId: 'cat_exp_food',
+      transactionAt: DateTime(2026, 11, 25),
+    );
+
+    await Future<void>.delayed(const Duration(milliseconds: 1100));
+    await repo.softDeleteTransaction(tx.id);
+
+    final all = await repo.getTransactions(includeDeleted: true);
+    final deleted = all.firstWhere((e) => e.id == tx.id);
+    expect(deleted.deletedAt, isNotNull);
+    expect(deleted.updatedAt.isAfter(tx.updatedAt), isTrue);
+  });
 }
 

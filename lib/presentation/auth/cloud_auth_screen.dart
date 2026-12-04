@@ -3,9 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/providers/app_providers.dart';
-import '../../core/theme/vaulta_theme.dart';
-import '../../core/theme/vaulta_tokens.dart';
-import '../widgets/glass_card.dart';
 import '../widgets/vaulta_logo.dart';
 import '../widgets/vaulta_toast.dart';
 
@@ -122,170 +119,327 @@ class _CloudAuthScreenState extends ConsumerState<CloudAuthScreen> {
     }
   }
 
+  InputDecoration _fieldDecoration({
+    required String label,
+    String? hint,
+    required IconData icon,
+    required Color fillColor,
+    required Color borderColor,
+    required Color inkColor,
+    required Color mutedColor,
+    Widget? suffix,
+  }) {
+    return InputDecoration(
+      labelText: label,
+      hintText: hint,
+      labelStyle: TextStyle(color: mutedColor, fontWeight: FontWeight.w500),
+      hintStyle: TextStyle(color: mutedColor.withValues(alpha: 0.7)),
+      prefixIcon: Icon(icon, size: 20, color: mutedColor),
+      suffixIcon: suffix,
+      filled: true,
+      fillColor: fillColor,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: borderColor),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: borderColor),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: inkColor, width: 1.4),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final colors = context.vaultaColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bgColor = isDark ? const Color(0xFF0B0F17) : const Color(0xFFF9F8F6);
+    final cardColor = isDark ? const Color(0xFF131A26) : const Color(0xFFFFFFFF);
+    final inkColor = isDark ? const Color(0xFFF9FAFB) : const Color(0xFF111827);
+    final mutedColor =
+        isDark ? const Color(0xFF9CA3AF) : const Color(0xFF6B7280);
+    final borderColor =
+        isDark ? const Color(0xFF232B3A) : const Color(0xFFE5E7EB);
+    final solidBtnBg =
+        isDark ? const Color(0xFFF9FAFB) : const Color(0xFF111827);
+    final solidBtnFg =
+        isDark ? const Color(0xFF111827) : const Color(0xFFFFFFFF);
 
-    return VaultaBackdrop(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          title: Text(_isCreateMode ? 'Create Cloud Account' : 'Cloud Sign In'),
+    return Scaffold(
+      backgroundColor: bgColor,
+      appBar: AppBar(
+        backgroundColor: bgColor,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        leading: IconButton(
+          onPressed: _busy ? null : () => Navigator.pop(context),
+          icon: Icon(Icons.arrow_back_rounded, color: inkColor),
         ),
-        body: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 10, 20, 28),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  GlassCard(
-                    elevated: true,
-                    borderRadius: VaultaRadii.featureCard,
-                    padding: const EdgeInsets.all(20),
-                    gradientColors: [colors.primaryAccent],
-                    child: Row(
-                      children: [
-                        const VaultaLogo(size: 48),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Optional Cloud Sync',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                'Sign in to sync wallets, transactions, budgets, and schedules across all your devices.',
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.85),
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+        title: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const VaultaLogo(size: 24),
+            const SizedBox(width: 8),
+            Text(
+              'Vaulta Cloud',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                color: inkColor,
+              ),
+            ),
+          ],
+        ),
+        centerTitle: true,
+      ),
+      body: SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
+          child: Form(
+            key: _formKey,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  _isCreateMode
+                      ? 'Create your\ncloud backup.'
+                      : 'Welcome back\nto Vaulta.',
+                  style: TextStyle(
+                    fontSize: 28,
+                    fontWeight: FontWeight.w800,
+                    height: 1.14,
+                    letterSpacing: -0.7,
+                    color: inkColor,
                   ),
-                  const SizedBox(height: 18),
-                  GlassCard(
-                    level: GlassSurfaceLevel.standard,
-                    padding: const EdgeInsets.all(18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        if (_isCreateMode) ...[
-                          TextFormField(
-                            controller: _nameCtrl,
-                            textCapitalization: TextCapitalization.words,
-                            decoration: const InputDecoration(
-                              labelText: 'Your Name',
-                              prefixIcon: Icon(Icons.person_outline_rounded),
-                            ),
-                          ),
-                          const SizedBox(height: 14),
-                        ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  _isCreateMode
+                      ? 'Keep wallets, budgets, and recurring schedules synced across devices.'
+                      : 'Sign in to restore your wallets, budgets, and transaction history.',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    color: mutedColor,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 20),
+
+                // Segmented Mode Toggle (Sign In | Register)
+                Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: cardColor,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: borderColor),
+                  ),
+                  child: Row(
+                    children: [
+                      _AuthModePill(
+                        label: 'Sign In',
+                        selected: !_isCreateMode,
+                        selectedBg: solidBtnBg,
+                        selectedFg: solidBtnFg,
+                        mutedColor: mutedColor,
+                        onTap: _busy
+                            ? null
+                            : () => setState(() => _isCreateMode = false),
+                      ),
+                      _AuthModePill(
+                        label: 'Create Account',
+                        selected: _isCreateMode,
+                        selectedBg: solidBtnBg,
+                        selectedFg: solidBtnFg,
+                        mutedColor: mutedColor,
+                        onTap: _busy
+                            ? null
+                            : () => setState(() => _isCreateMode = true),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+
+                // Form Card
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: cardColor,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: borderColor),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (_isCreateMode) ...[
                         TextFormField(
-                          controller: _emailCtrl,
-                          keyboardType: TextInputType.emailAddress,
-                          autocorrect: false,
-                          decoration: const InputDecoration(
-                            labelText: 'Email Address',
-                            hintText: 'you@example.com',
-                            prefixIcon: Icon(Icons.email_outlined),
+                          controller: _nameCtrl,
+                          textCapitalization: TextCapitalization.words,
+                          style: TextStyle(
+                            color: inkColor,
+                            fontWeight: FontWeight.w600,
                           ),
-                          validator: (v) {
-                            final t = (v ?? '').trim();
-                            if (t.isEmpty || !t.contains('@')) {
-                              return 'Enter a valid email';
-                            }
-                            return null;
-                          },
+                          decoration: _fieldDecoration(
+                            label: 'Your Name',
+                            icon: Icons.person_outline_rounded,
+                            fillColor: bgColor,
+                            borderColor: borderColor,
+                            inkColor: inkColor,
+                            mutedColor: mutedColor,
+                          ),
                         ),
                         const SizedBox(height: 14),
-                        TextFormField(
-                          controller: _passwordCtrl,
-                          obscureText: _obscurePassword,
-                          decoration: InputDecoration(
-                            labelText: 'Password',
-                            prefixIcon: const Icon(Icons.lock_outline_rounded),
-                            suffixIcon: IconButton(
-                              onPressed: () => setState(
-                                () => _obscurePassword = !_obscurePassword,
-                              ),
-                              icon: Icon(
-                                _obscurePassword
-                                    ? Icons.visibility_off_outlined
-                                    : Icons.visibility_outlined,
-                              ),
+                      ],
+                      TextFormField(
+                        controller: _emailCtrl,
+                        keyboardType: TextInputType.emailAddress,
+                        autocorrect: false,
+                        style: TextStyle(
+                          color: inkColor,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        decoration: _fieldDecoration(
+                          label: 'Email Address',
+                          hint: 'you@example.com',
+                          icon: Icons.email_outlined,
+                          fillColor: bgColor,
+                          borderColor: borderColor,
+                          inkColor: inkColor,
+                          mutedColor: mutedColor,
+                        ),
+                        validator: (v) {
+                          final t = (v ?? '').trim();
+                          if (t.isEmpty || !t.contains('@')) {
+                            return 'Enter a valid email';
+                          }
+                          return null;
+                        },
+                      ),
+                      const SizedBox(height: 14),
+                      TextFormField(
+                        controller: _passwordCtrl,
+                        obscureText: _obscurePassword,
+                        style: TextStyle(
+                          color: inkColor,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        decoration: _fieldDecoration(
+                          label: 'Password',
+                          icon: Icons.lock_outline_rounded,
+                          fillColor: bgColor,
+                          borderColor: borderColor,
+                          inkColor: inkColor,
+                          mutedColor: mutedColor,
+                          suffix: IconButton(
+                            onPressed: () => setState(
+                              () => _obscurePassword = !_obscurePassword,
+                            ),
+                            icon: Icon(
+                              _obscurePassword
+                                  ? Icons.visibility_off_outlined
+                                  : Icons.visibility_outlined,
+                              size: 19,
+                              color: mutedColor,
                             ),
                           ),
-                          validator: (v) {
-                            if ((v ?? '').length < 6) {
-                              return 'Minimum 6 characters';
-                            }
-                            return null;
-                          },
                         ),
-                        if (!_isCreateMode)
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: TextButton(
-                              onPressed: _busy ? null : _resetPassword,
-                              child: const Text('Forgot Password?'),
+                        validator: (v) {
+                          if ((v ?? '').length < 6) {
+                            return 'Minimum 6 characters';
+                          }
+                          return null;
+                        },
+                      ),
+                      if (!_isCreateMode)
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: _busy ? null : _resetPassword,
+                            style: TextButton.styleFrom(
+                              foregroundColor: inkColor,
                             ),
-                          )
-                        else
-                          const SizedBox(height: 16),
-                        FilledButton(
+                            child: const Text(
+                              'Forgot password?',
+                              style: TextStyle(fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        )
+                      else
+                        const SizedBox(height: 16),
+                      SizedBox(
+                        height: 52,
+                        child: FilledButton(
                           style: FilledButton.styleFrom(
-                            backgroundColor: colors.primaryAccent,
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 15),
-                            shape: RoundedRectangleBorder(
-                              borderRadius:
-                                  BorderRadius.circular(VaultaRadii.pill),
-                            ),
+                            backgroundColor: solidBtnBg,
+                            foregroundColor: solidBtnFg,
+                            elevation: 0,
+                            shape: const StadiumBorder(),
                           ),
                           onPressed: _busy ? null : _submit,
-                          child: Text(
-                            _busy
-                                ? 'Syncing...'
-                                : (_isCreateMode
-                                    ? 'Create Account & Sync'
-                                    : 'Sign In & Sync'),
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        TextButton(
-                          onPressed: _busy
-                              ? null
-                              : () => setState(
-                                    () => _isCreateMode = !_isCreateMode,
+                          child: _busy
+                              ? SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.2,
+                                    color: solidBtnFg,
                                   ),
-                          child: Text(
-                            _isCreateMode
-                                ? 'Already have an account? Sign In'
-                                : 'New to Cloud Sync? Create an Account',
+                                )
+                              : Text(
+                                  _isCreateMode
+                                      ? 'Create Account & Sync'
+                                      : 'Sign In & Sync',
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+
+                // Subtle security & privacy footer pill
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: cardColor,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: borderColor),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.verified_user_outlined,
+                        size: 18,
+                        color: isDark
+                            ? const Color(0xFF34D399)
+                            : const Color(0xFF059669),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Private per-user Firestore sync. Your local SQLite data stays available offline anytime.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: mutedColor,
+                            height: 1.35,
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ),
@@ -294,3 +448,46 @@ class _CloudAuthScreenState extends ConsumerState<CloudAuthScreen> {
   }
 }
 
+class _AuthModePill extends StatelessWidget {
+  const _AuthModePill({
+    required this.label,
+    required this.selected,
+    required this.selectedBg,
+    required this.selectedFg,
+    required this.mutedColor,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final Color selectedBg;
+  final Color selectedFg;
+  final Color mutedColor;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          decoration: BoxDecoration(
+            color: selected ? selectedBg : Colors.transparent,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w700,
+              color: selected ? selectedFg : mutedColor,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

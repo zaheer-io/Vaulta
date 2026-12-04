@@ -24,7 +24,9 @@ import '../widgets/glass_card.dart';
 import '../widgets/vaulta_toast.dart';
 
 class VaultaAiScreen extends ConsumerStatefulWidget {
-  const VaultaAiScreen({super.key});
+  const VaultaAiScreen({super.key, this.initialPrompt});
+
+  final String? initialPrompt;
 
   @override
   ConsumerState<VaultaAiScreen> createState() => _VaultaAiScreenState();
@@ -46,6 +48,7 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
   bool _loading = false;
   bool _showScrollDown = false;
   bool _inputFocused = false;
+  bool _sentInitialPrompt = false;
   String? _errorMessage;
 
   static const _starterPrompts = [
@@ -138,6 +141,50 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
       _activeModel = model;
     });
     _scrollToBottom();
+
+    final initial = widget.initialPrompt?.trim();
+    if (initial != null && initial.isNotEmpty && !_sentInitialPrompt) {
+      _sentInitialPrompt = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final accounts =
+            ref.read(accountsStreamProvider).value ?? const <Account>[];
+        final transactions = ref.read(transactionsStreamProvider).value ??
+            const <TransactionRecord>[];
+        final budgetStatuses = ref.read(budgetStatusesProvider);
+        final categories = ref.read(categoriesStreamProvider).value ??
+            const <CategoryEntity>[];
+        final recurringRules = ref.read(recurringRulesStreamProvider).value ??
+            const <RecurringRuleEntity>[];
+        final salarySchedules = ref.read(salarySchedulesStreamProvider).value ??
+            const <SalaryScheduleEntity>[];
+        final tags = ref.read(tagsStreamProvider).value ?? const <TagEntity>[];
+        final savedLocations = ref.read(savedLocationsStreamProvider).value ??
+            const <SavedLocation>[];
+        final txTagIds = ref.read(transactionTagIdsStreamProvider).value ??
+            const <String, List<String>>{};
+
+        final snapshot = GeminiAdvisorService.buildSnapshot(
+          accounts: accounts,
+          transactions: transactions,
+          budgetStatuses: budgetStatuses,
+          categories: categories,
+          recurringRules: recurringRules,
+          salarySchedules: salarySchedules,
+          tags: tags,
+          savedLocations: savedLocations,
+          txTagIds: txTagIds,
+        );
+        _sendMessage(
+          snapshot: snapshot,
+          prompt: initial,
+          transactions: transactions,
+          categories: categories,
+          accounts: accounts,
+          budgetStatuses: budgetStatuses,
+        );
+      });
+    }
   }
 
   void _scrollToBottom() {

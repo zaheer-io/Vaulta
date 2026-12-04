@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/database/app_database.dart' as db;
 import '../../data/repositories/budget_repository.dart';
+import '../../data/repositories/goals_and_splits_repository.dart';
 import '../../data/repositories/recurring_repository.dart';
 import '../../data/repositories/wallet_repository.dart';
 import '../../data/services/cloud_auth_service.dart';
@@ -12,12 +13,15 @@ import '../../data/services/gemini_advisor_service.dart';
 import '../../data/services/notification_service.dart';
 import '../../data/services/receipt_storage_service.dart';
 import '../../data/services/security_service.dart';
+import '../../data/services/tigris_storage_service.dart';
 import '../../data/services/user_profile_service.dart';
 import '../../domain/entities/account.dart';
 import '../../domain/entities/budget.dart';
 import '../../domain/entities/category.dart';
 import '../../domain/entities/recurring_rule.dart';
 import '../../domain/entities/saved_location.dart';
+import '../../domain/entities/savings_goal.dart';
+import '../../domain/entities/split_iou.dart';
 import '../../domain/entities/tag.dart';
 import '../../domain/entities/transaction_record.dart';
 import '../../domain/entities/user_profile.dart';
@@ -43,12 +47,31 @@ final recurringRepositoryProvider = Provider<RecurringRepository>((ref) {
   return RecurringRepository(ref.watch(appDatabaseProvider));
 });
 
+final goalsAndSplitsRepositoryProvider =
+    Provider<GoalsAndSplitsRepository>((ref) {
+  return GoalsAndSplitsRepository(ref.watch(appDatabaseProvider));
+});
+
+final savingsGoalsStreamProvider = StreamProvider<List<SavingsGoal>>((ref) {
+  return ref.watch(goalsAndSplitsRepositoryProvider).watchGoals();
+});
+
+final splitIousStreamProvider = StreamProvider<List<SplitIou>>((ref) {
+  return ref.watch(goalsAndSplitsRepositoryProvider).watchSplitIous();
+});
+
 final notificationServiceProvider = Provider<NotificationService>((ref) {
   return NotificationService();
 });
 
+final tigrisStorageProvider = Provider<TigrisStorageService>((ref) {
+  return TigrisStorageService();
+});
+
 final receiptStorageProvider = Provider<ReceiptStorageService>((ref) {
-  return ReceiptStorageService();
+  return ReceiptStorageService(
+    tigrisStorage: ref.watch(tigrisStorageProvider),
+  );
 });
 
 final securityServiceProvider = Provider<SecurityService>((ref) {
@@ -323,6 +346,8 @@ final cloudSyncServiceProvider = Provider<CloudSyncService>((ref) {
   return CloudSyncService(
     ref.watch(appDatabaseProvider),
     ref.watch(userProfileServiceProvider),
+    receiptStorage: ref.watch(receiptStorageProvider),
+    tigrisStorage: ref.watch(tigrisStorageProvider),
   );
 });
 

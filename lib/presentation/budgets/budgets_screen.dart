@@ -16,7 +16,6 @@ import '../../domain/entities/recurring_rule.dart';
 import '../../domain/entities/tag.dart';
 import '../../domain/entities/transaction_record.dart';
 import '../../domain/usecases/budget_calculator.dart';
-import '../ai/vaulta_ai_screen.dart';
 import '../transactions/transaction_detail_screen.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/vaulta_popup_menu.dart';
@@ -102,33 +101,12 @@ class _BudgetsScreenState extends ConsumerState<BudgetsScreen> {
                     style: Theme.of(context).textTheme.headlineMedium,
                   ),
                 ),
-                if (allBudgets.isNotEmpty) ...[
+                if (allBudgets.isNotEmpty)
                   TextButton.icon(
                     onPressed: () => _openZeroBasedSplit(context, txs),
                     icon: const Icon(Icons.auto_awesome_rounded, size: 18),
                     label: const Text('50/30/20'),
                   ),
-                  const SizedBox(width: 4),
-                  IconButton.filledTonal(
-                    tooltip: 'Budget Calendar & Compare',
-                    onPressed: () => Navigator.of(context).push(
-                      VaultaPageRoute(
-                        builder: (_) => const _BudgetCalendarComparePage(),
-                      ),
-                    ),
-                    icon: const Icon(Icons.calendar_month_rounded, size: 20),
-                  ),
-                  const SizedBox(width: 4),
-                ],
-                IconButton.filledTonal(
-                  tooltip: 'Vaulta AI Advisor',
-                  onPressed: () => Navigator.of(context).push(
-                    VaultaPageRoute(
-                      builder: (_) => const VaultaAiScreen(),
-                    ),
-                  ),
-                  icon: const Icon(Icons.psychology_rounded, size: 20),
-                ),
               ],
             ),
             const SizedBox(height: 14),
@@ -156,6 +134,16 @@ class _BudgetsScreenState extends ConsumerState<BudgetsScreen> {
                     ),
                     const SizedBox(height: 16),
                     FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor:
+                            Theme.of(context).brightness == Brightness.dark
+                                ? colors.primaryAccent
+                                : const Color(0xFF111827),
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                        ),
+                      ),
                       onPressed: () => _openAddBudgetSheet(context),
                       icon: const Icon(Icons.add_rounded),
                       label: const Text('Create Budget'),
@@ -1252,6 +1240,109 @@ class _BudgetDetailPageState extends ConsumerState<_BudgetDetailPage> {
     });
   }
 
+  Future<void> _openMonthPicker(BuildContext context) async {
+    var pickerYear = _focusedMonth.year;
+    final colors = context.vaultaColors;
+    final picked = await showModalBottomSheet<DateTime>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocalState) => Container(
+          margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+          decoration: BoxDecoration(
+            color: Theme.of(ctx).scaffoldBackgroundColor,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: colors.glassBorder),
+          ),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    IconButton(
+                      onPressed: () => setLocalState(() => pickerYear--),
+                      icon: const Icon(Icons.chevron_left_rounded),
+                    ),
+                    Text(
+                      '$pickerYear',
+                      style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                    ),
+                    IconButton(
+                      onPressed: () => setLocalState(() => pickerYear++),
+                      icon: const Icon(Icons.chevron_right_rounded),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: 12,
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 3,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    childAspectRatio: 2.3,
+                  ),
+                  itemBuilder: (_, index) {
+                    final m = DateTime(pickerYear, index + 1, 1);
+                    final isSelected = m.year == _focusedMonth.year &&
+                        m.month == _focusedMonth.month;
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () => Navigator.pop(ctx, m),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: isSelected
+                              ? colors.primaryAccent
+                              : colors.glassSurface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: isSelected
+                                ? colors.primaryAccent
+                                : colors.glassBorder,
+                          ),
+                        ),
+                        child: Center(
+                          child: Text(
+                            DateFormat('MMM').format(m),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: isSelected
+                                  ? Colors.white
+                                  : colors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextButton(
+                  onPressed: () {
+                    final now = DateTime.now();
+                    Navigator.pop(ctx, DateTime(now.year, now.month, 1));
+                  },
+                  child: const Text('Jump to Current Month'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (picked != null) {
+      _selectMonth(picked);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = context.vaultaColors;
@@ -1379,9 +1470,8 @@ class _BudgetDetailPageState extends ConsumerState<_BudgetDetailPage> {
         ? status.effectiveAllowanceMinor
         : (periodDays > 0 ? (status.effectiveAllowanceMinor ~/ periodDays) : 0);
 
-    final recentMonths = [
-      for (var i = 0; i < 6; i++) DateTime(now.year, now.month - i, 1),
-    ];
+    final isCurrentMonth =
+        _focusedMonth.year == now.year && _focusedMonth.month == now.month;
 
     final pct = status.usagePercent.clamp(0.0, 100.0);
     final barColor = status.isOverBudget || status.usagePercent >= 90
@@ -1497,61 +1587,74 @@ class _BudgetDetailPageState extends ConsumerState<_BudgetDetailPage> {
         body: ListView(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
           children: [
-            // 1. Month Switcher + Quick Month Chips
+            // 1. Clean Single-Row Month Selector
             GlassCard(
               level: GlassSurfaceLevel.standard,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              child: Column(
+              borderRadius: VaultaRadii.pill,
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+              child: Row(
                 children: [
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      IconButton(
-                        tooltip: 'Previous Month',
-                        onPressed: () => _shiftMonth(-1),
-                        icon: const Icon(Icons.chevron_left_rounded),
-                      ),
-                      GestureDetector(
-                        onTap: () {
-                          final today = DateTime.now();
-                          setState(() {
-                            _focusedMonth = DateTime(today.year, today.month, 1);
-                            _selectedDay =
-                                DateTime(today.year, today.month, today.day);
-                            _filterBySelectedDay = false;
-                          });
-                        },
-                        child: Text(
-                          DateFormat('MMMM yyyy').format(_focusedMonth),
-                          style:
-                              Theme.of(context).textTheme.titleMedium?.copyWith(
-                                    fontWeight: FontWeight.w800,
-                                  ),
+                  IconButton(
+                    tooltip: 'Previous Month',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _shiftMonth(-1),
+                    icon: const Icon(Icons.chevron_left_rounded),
+                  ),
+                  Expanded(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                      onTap: () => _openMonthPicker(context),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.calendar_month_rounded,
+                              size: 16,
+                              color: colors.primaryAccent,
+                            ),
+                            const SizedBox(width: 7),
+                            Text(
+                              DateFormat('MMMM yyyy').format(_focusedMonth),
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleSmall
+                                  ?.copyWith(fontWeight: FontWeight.w800),
+                            ),
+                            const SizedBox(width: 2),
+                            Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              size: 18,
+                              color: colors.textSecondary,
+                            ),
+                          ],
                         ),
                       ),
-                      IconButton(
-                        tooltip: 'Next Month',
-                        onPressed: () => _shiftMonth(1),
-                        icon: const Icon(Icons.chevron_right_rounded),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        for (final m in recentMonths) ...[
-                          ChoiceChip(
-                            label: Text(DateFormat('MMM yy').format(m)),
-                            selected: m.year == _focusedMonth.year &&
-                                m.month == _focusedMonth.month,
-                            onSelected: (_) => _selectMonth(m),
-                          ),
-                          const SizedBox(width: 6),
-                        ],
-                      ],
                     ),
+                  ),
+                  if (!isCurrentMonth)
+                    TextButton(
+                      onPressed: () {
+                        final today = DateTime.now();
+                        setState(() {
+                          _focusedMonth = DateTime(today.year, today.month, 1);
+                          _selectedDay =
+                              DateTime(today.year, today.month, today.day);
+                          _filterBySelectedDay = false;
+                        });
+                      },
+                      style: TextButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      child: const Text('Today'),
+                    ),
+                  IconButton(
+                    tooltip: 'Next Month',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _shiftMonth(1),
+                    icon: const Icon(Icons.chevron_right_rounded),
                   ),
                 ],
               ),

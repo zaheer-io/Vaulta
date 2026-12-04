@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -10,6 +11,7 @@ import '../../core/utils/money.dart';
 import '../../domain/entities/transaction_record.dart';
 import '../../domain/usecases/budget_calculator.dart';
 import '../activity/activity_screen.dart';
+import '../ai/vaulta_ai_screen.dart';
 import '../budgets/budgets_screen.dart';
 import '../dashboard/dashboard_screen.dart';
 import '../insights/insights_screen.dart';
@@ -28,12 +30,34 @@ class VaultaShell extends ConsumerStatefulWidget {
   ConsumerState<VaultaShell> createState() => _VaultaShellState();
 }
 
-class _VaultaShellState extends ConsumerState<VaultaShell> {
+class _VaultaShellState extends ConsumerState<VaultaShell>
+    with SingleTickerProviderStateMixin {
   int _selectedIndex = 0;
+  int _slideDirection = 1;
+  late final AnimationController _tabAnimCtrl;
+  late final Animation<double> _tabCurve;
+  late final List<Widget> _tabs;
 
   @override
   void initState() {
     super.initState();
+    _tabAnimCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+      value: 1.0,
+    );
+    _tabCurve = CurvedAnimation(
+      parent: _tabAnimCtrl,
+      curve: Curves.easeOutCubic,
+    );
+    _tabs = [
+      DashboardScreen(
+        onNavigateToTab: _switchTab,
+      ),
+      const WalletsScreen(),
+      const BudgetsScreen(),
+      const ActivityScreen(),
+    ];
     Future.microtask(() async {
       final alertsEnabled = ref.read(budgetAlertsProvider) ||
           ref.read(billAlertsProvider) ||
@@ -46,6 +70,27 @@ class _VaultaShellState extends ConsumerState<VaultaShell> {
           .archiveExpiredCustomBudgets(DateTime.now());
       await ref.read(recurringRepositoryProvider).processDueAutoDebits();
     });
+  }
+
+  @override
+  void dispose() {
+    _tabAnimCtrl.dispose();
+    super.dispose();
+  }
+
+  void _switchTab(int index) {
+    if (index == _selectedIndex) return;
+    final disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    setState(() {
+      _slideDirection = index > _selectedIndex ? 1 : -1;
+      _selectedIndex = index;
+    });
+    if (!disableAnimations) {
+      _tabAnimCtrl.forward(from: 0.0);
+    } else {
+      _tabAnimCtrl.value = 1.0;
+    }
   }
 
   Future<void> _dispatchBudgetThresholdNotifications(
@@ -118,7 +163,6 @@ class _VaultaShellState extends ConsumerState<VaultaShell> {
 
     final disableAnimations =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final themeMode = ref.watch(themeModeProvider);
 
     return VaultaBackdrop(
       child: Scaffold(
@@ -127,21 +171,53 @@ class _VaultaShellState extends ConsumerState<VaultaShell> {
         appBar: AppBar(
           title: Text('Vaulta', style: Theme.of(context).textTheme.titleLarge),
           actions: [
+            Padding(
+              padding: const EdgeInsets.only(right: 4),
+              child: GestureDetector(
+                onTap: () => Navigator.of(context).push(
+                  VaultaPageRoute(builder: (_) => const VaultaAiScreen()),
+                ),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFF2563EB), Color(0xFF06B6D4)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.auto_awesome_rounded,
+                        size: 15,
+                        color: Colors.white,
+                      ),
+                      SizedBox(width: 4),
+                      Text(
+                        'AI',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
             IconButton(
               tooltip: 'Analytics & Reports',
               onPressed: () => Navigator.of(context).push(
                 VaultaPageRoute(builder: (_) => const InsightsScreen()),
               ),
               icon: const Icon(Icons.bar_chart_rounded),
-            ),
-            IconButton(
-              tooltip: 'Toggle Light/Dark Theme',
-              onPressed: () => ref.read(themeModeProvider.notifier).toggle(),
-              icon: Icon(
-                themeMode == ThemeMode.dark
-                    ? Icons.light_mode_rounded
-                    : Icons.dark_mode_rounded,
-              ),
             ),
             IconButton(
               tooltip: 'Settings & Privacy',
@@ -154,51 +230,40 @@ class _VaultaShellState extends ConsumerState<VaultaShell> {
         ),
         body: SafeArea(
           bottom: false,
-          child: AnimatedSwitcher(
-            duration: disableAnimations
-                ? Duration.zero
-                : const Duration(milliseconds: 260),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            transitionBuilder: (child, animation) {
-              if (disableAnimations) return child;
-              final offsetAnimation = Tween<Offset>(
-                begin: const Offset(0, 0.03),
-                end: Offset.zero,
-              ).animate(animation);
-              return FadeTransition(
-                opacity: animation,
-                child: SlideTransition(position: offsetAnimation, child: child),
+          child: AnimatedBuilder(
+            animation: _tabCurve,
+            builder: (context, child) {
+              if (disableAnimations || _tabAnimCtrl.isCompleted) {
+                return child!;
+              }
+              final t = _tabCurve.value;
+              return Opacity(
+                opacity: 0.85 + (0.15 * t),
+                child: FractionalTranslation(
+                  translation: Offset(_slideDirection * 0.025 * (1.0 - t), 0),
+                  child: child,
+                ),
               );
             },
-            child: KeyedSubtree(
-              key: ValueKey(_selectedIndex),
-              child: _buildTabBody(_selectedIndex),
+            child: IndexedStack(
+              index: _selectedIndex,
+              children: _tabs,
             ),
           ),
         ),
         bottomNavigationBar: _FloatingGlassNav(
           selectedIndex: _selectedIndex,
-          onSelect: (i) => setState(() => _selectedIndex = i),
+          onSelect: _switchTab,
           onAddTap: () => _openAddTransaction(TransactionType.expense),
+          onAddLongPress: () {
+            HapticFeedback.mediumImpact();
+            Navigator.of(context).push(
+              VaultaPageRoute(builder: (_) => const VaultaAiScreen()),
+            );
+          },
         ),
       ),
     );
-  }
-
-  Widget _buildTabBody(int index) {
-    switch (index) {
-      case 0:
-        return DashboardScreen(
-          onNavigateToTab: (i) => setState(() => _selectedIndex = i),
-        );
-      case 1:
-        return const WalletsScreen();
-      case 2:
-        return const BudgetsScreen();
-      default:
-        return const ActivityScreen();
-    }
   }
 }
 
@@ -210,11 +275,13 @@ class _FloatingGlassNav extends StatelessWidget {
     required this.selectedIndex,
     required this.onSelect,
     required this.onAddTap,
+    this.onAddLongPress,
   });
 
   final int selectedIndex;
   final ValueChanged<int> onSelect;
   final VoidCallback onAddTap;
+  final VoidCallback? onAddLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -263,6 +330,7 @@ class _FloatingGlassNav extends StatelessWidget {
           ),
           GestureDetector(
             onTap: onAddTap,
+            onLongPress: onAddLongPress,
             child: Semantics(
               label: 'Add transaction',
               button: true,

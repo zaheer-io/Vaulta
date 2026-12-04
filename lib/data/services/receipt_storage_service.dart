@@ -4,14 +4,19 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
-/// Stores receipt images in app-private local storage and handles missing
-/// attachment files gracefully.
+import 'tigris_storage_service.dart';
+
+/// Stores receipt images in app-private local storage, with optional Tigris S3
+/// cloud fallback for multi-device sync, and handles missing files gracefully.
 class ReceiptStorageService {
-  ReceiptStorageService({Future<Directory> Function()? baseDirProvider})
-      : _baseDirProvider =
+  ReceiptStorageService({
+    Future<Directory> Function()? baseDirProvider,
+    this.tigrisStorage,
+  }) : _baseDirProvider =
             baseDirProvider ?? getApplicationDocumentsDirectory;
 
   final Future<Directory> Function() _baseDirProvider;
+  final TigrisStorageService? tigrisStorage;
   static const _uuid = Uuid();
   static const receiptsFolderName = 'vaulta_receipts';
 
@@ -48,10 +53,43 @@ class ReceiptStorageService {
     return null;
   }
 
-  Future<void> deleteReceiptFile(String relativeName) async {
+  /// Resolves [relativeName] locally, or downloads it from Tigris S3 if
+  /// [uid] is provided and a remote copy exists.
+  Future<File?> resolveOrDownloadReceiptFile(
+    String relativeName, {
+    String? uid,
+  }) async {
+    final local = await resolveReceiptFile(relativeName);
+    if (local != null) return local;
+    final tigris = tigrisStorage;
+    if (tigris == null || !tigris.isConfigured || uid == null || uid.isEmpty) {
+      return null;
+    }
+    try {
+      final dir = await getReceiptsDirectory();
+      final dest = File(p.join(dir.path, p.basename(relativeName)));
+      final key = TigrisStorageService.buildReceiptKey(uid, relativeName);
+      final ok = await tigris.downloadFile(objectKey: key, destinationFile: dest);
+      if (ok && await dest.exists()) return dest;
+    } catch (_) {
+      // Offline or transient error; return null gracefully.
+    }
+    return null;
+  }
+
+  Future<void> deleteReceiptFile(String relativeName, {String? uid}) async {
     final file = await resolveReceiptFile(relativeName);
     if (file != null && await file.exists()) {
       await file.delete();
+    }
+    final tigris = tigrisStorage;
+    if (tigris != null && tigris.isConfigured && uid != null && uid.isEmpty == false) {
+      try {
+        final key = TigrisStorageService.buildReceiptKey(uid, relativeName);
+        await tigris.deleteFile(objectKey: key);
+      } catch (_) {
+        // Best-effort remote cleanup.
+      }
     }
   }
 }

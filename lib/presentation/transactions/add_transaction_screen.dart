@@ -48,11 +48,10 @@ class AddTransactionScreen extends ConsumerStatefulWidget {
 class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
     with TickerProviderStateMixin {
   late TransactionType _type;
-  bool _sidePanelOpen = false;
-  late final AnimationController _panelCtrl;
-  late final Animation<double> _panelAnim;
   late final AnimationController _calcCtrl;
   late final Animation<double> _calcAnim;
+  final ValueNotifier<int> _detailsRevision = ValueNotifier<int>(0);
+  bool _scanningReceipt = false;
   bool _calcMode = false;
   String _calcExpr = '';
   String _amountText = '0';
@@ -68,20 +67,13 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
   late Set<String> _selectedTagIds;
   File? _pendingReceiptFile;
   bool _saving = false;
+  bool _splitEnabled = false;
+  late TextEditingController _splitPersonCtrl;
+  late TextEditingController _splitOwedCtrl;
 
   @override
   void initState() {
     super.initState();
-    _panelCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 340),
-      reverseDuration: const Duration(milliseconds: 280),
-    );
-    _panelAnim = CurvedAnimation(
-      parent: _panelCtrl,
-      curve: Curves.easeOutCubic,
-      reverseCurve: Curves.easeOutCubic,
-    );
     _calcCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 680),
@@ -122,18 +114,22 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
       text: existing != null ? _amountText : '',
     );
     _locationCtrl = TextEditingController(text: existing?.locationText ?? '');
-    _paymentMethod = existing?.paymentMethod;
+    _paymentMethod = existing?.paymentMethod ?? 'UPI';
     _selectedTagIds = {...widget.existingTagIds};
+    _splitPersonCtrl = TextEditingController();
+    _splitOwedCtrl = TextEditingController();
   }
 
   @override
   void dispose() {
-    _panelCtrl.dispose();
+    _detailsRevision.dispose();
     _calcCtrl.dispose();
     _noteCtrl.dispose();
     _extraNotesCtrl.dispose();
     _transferAmountCtrl.dispose();
     _locationCtrl.dispose();
+    _splitPersonCtrl.dispose();
+    _splitOwedCtrl.dispose();
     super.dispose();
   }
 
@@ -471,10 +467,22 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
 
     setState(() => _saving = true);
     try {
+      var effectiveAmountMinor = amountMinor;
+      var splitOwedMinor = 0;
+      if (type == TransactionType.expense &&
+          _splitEnabled &&
+          widget.existingTransaction == null) {
+        final rawOwed = double.tryParse(_splitOwedCtrl.text.trim()) ?? 0;
+        splitOwedMinor = rawOwed > 0
+            ? (rawOwed * 100).round().clamp(0, amountMinor - 1)
+            : (amountMinor ~/ 2);
+        effectiveAmountMinor = amountMinor - splitOwedMinor;
+      }
+
       final saved = await repo.saveTransaction(
         existingId: widget.existingTransaction?.id,
         type: type,
-        amountMinor: amountMinor,
+        amountMinor: effectiveAmountMinor,
         accountId: accountId,
         destinationAccountId: destinationAccountId,
         categoryId: categoryId,
@@ -488,6 +496,19 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
             _locationCtrl.text.trim().isEmpty ? null : _locationCtrl.text.trim(),
         tagIds: _selectedTagIds.toList(),
       );
+      if (splitOwedMinor > 0) {
+        await ref.read(goalsAndSplitsRepositoryProvider).addSplitIou(
+              transactionId: saved.id,
+              title: _noteCtrl.text.trim().isNotEmpty
+                  ? _noteCtrl.text.trim()
+                  : 'Shared Expense',
+              totalMinor: amountMinor,
+              owedMinor: splitOwedMinor,
+              counterparty: _splitPersonCtrl.text.trim().isEmpty
+                  ? null
+                  : _splitPersonCtrl.text.trim(),
+            );
+      }
       if (_pendingReceiptFile != null) {
         final stored = await ref
             .read(receiptStorageProvider)
@@ -511,31 +532,101 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
     VaultaToast.warning(context, message);
   }
 
-  void _setSidePanelOpen(bool open) {
-    final disableAnimations =
-        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    setState(() => _sidePanelOpen = open);
-    if (disableAnimations) {
-      _panelCtrl.value = open ? 1.0 : 0.0;
-    } else if (open) {
-      _panelCtrl.forward();
-    } else {
-      _panelCtrl.reverse();
-    }
-  }
-
   void _switchType(TransactionType next, bool hapticsEnabled) {
     if (_type == next) return;
     if (hapticsEnabled) {
       HapticFeedback.selectionClick();
     }
-    _setSidePanelOpen(false);
     setState(() {
       _type = next;
       if (next != TransactionType.transfer) {
         _categoryId = null;
       }
     });
+  }
+
+  Future<void> _openMoreDetailsSheet(List<TagEntity> tags) async {
+    final txs = ref.read(transactionsStreamProvider).value ?? const [];
+    final seen = <String>{};
+    final recentMerchants = <String>[];
+    for (final tx in txs) {
+      final desc = tx.description?.trim() ?? '';
+      if (desc.isNotEmpty && seen.add(desc.toLowerCase())) {
+        recentMerchants.add(desc);
+        if (recentMerchants.length >= 4) break;
+      }
+    }
+    if (recentMerchants.isEmpty) {
+      recentMerchants.addAll(const ['Swiggy', 'Uber', 'Amazon']);
+    }
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      useSafeArea: true,
+      builder: (sheetCtx) {
+        return ValueListenableBuilder<int>(
+          valueListenable: _detailsRevision,
+          builder: (_, _, _) {
+            return _MoreDetailsBottomSheet(
+              noteCtrl: _noteCtrl,
+              extraNotesCtrl: _extraNotesCtrl,
+              locationCtrl: _locationCtrl,
+              recentMerchants: recentMerchants,
+              paymentMethod: _paymentMethod,
+              onPaymentMethodChanged: (m) {
+                setState(() => _paymentMethod = m);
+                _detailsRevision.value++;
+              },
+              selectedTagCount: _selectedTagIds.length,
+              receiptFile: _pendingReceiptFile,
+              scanningReceipt: _scanningReceipt,
+              showSplitOption: _type == TransactionType.expense &&
+                  widget.existingTransaction == null,
+              splitEnabled: _splitEnabled,
+              splitPersonCtrl: _splitPersonCtrl,
+              splitOwedCtrl: _splitOwedCtrl,
+              onSplitChanged: (v) {
+                setState(() => _splitEnabled = v);
+                _detailsRevision.value++;
+              },
+              onPickTags: () async {
+                await _pickTags(tags);
+                _detailsRevision.value++;
+              },
+              onPickReceipt: () async {
+                await _pickReceipt();
+                _detailsRevision.value++;
+              },
+              onRemoveReceipt: () {
+                setState(() => _pendingReceiptFile = null);
+                _detailsRevision.value++;
+              },
+              onEditLocation: () async {
+                await _editLocation();
+                _detailsRevision.value++;
+              },
+              onReset: () {
+                setState(() {
+                  _noteCtrl.clear();
+                  _extraNotesCtrl.clear();
+                  _locationCtrl.clear();
+                  _paymentMethod = 'UPI';
+                  _selectedTagIds.clear();
+                  _pendingReceiptFile = null;
+                  _splitEnabled = false;
+                  _splitPersonCtrl.clear();
+                  _splitOwedCtrl.clear();
+                });
+                _detailsRevision.value++;
+              },
+              onDone: () => Navigator.of(sheetCtx).pop(),
+            );
+          },
+        );
+      },
+    );
   }
 
   @override
@@ -566,139 +657,11 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
 
     final disableAnimations =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final screenWidth = MediaQuery.sizeOf(context).width;
-    final panelWidth = (screenWidth * 0.80).clamp(264.0, 344.0);
-    final allowSidePanel = _type != TransactionType.transfer;
 
     return VaultaBackdrop(
       accentGlow: accent,
-      child: ClipRect(
-        child: GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onHorizontalDragUpdate: !allowSidePanel
-              ? null
-              : (details) {
-                  final delta = -details.delta.dx / panelWidth;
-                  _panelCtrl.value =
-                      (_panelCtrl.value + delta).clamp(0.0, 1.0);
-                },
-          onHorizontalDragEnd: !allowSidePanel
-              ? null
-              : (details) {
-                  final vx = details.primaryVelocity ?? 0;
-                  if (vx < -220) {
-                    _setSidePanelOpen(true);
-                  } else if (vx > 220) {
-                    _setSidePanelOpen(false);
-                  } else {
-                    _setSidePanelOpen(_panelCtrl.value >= 0.42);
-                  }
-                },
-          child: AnimatedBuilder(
-            animation: _panelAnim,
-            builder: (context, child) {
-              final t = allowSidePanel ? _panelAnim.value : 0.0;
-              final mainScale = 1.0 - (0.06 * t);
-              final mainOffsetX = -panelWidth * 0.86 * t;
-              final mainRadius = 26.0 * t;
-              final panelOffsetX = panelWidth * (1.0 - t);
-              final panelScale = 0.96 + (0.04 * t);
-              final panelOpacity = (0.35 + (0.65 * t)).clamp(0.0, 1.0);
-
-              return Stack(
-                children: [
-                  // Main Transaction Screen with GPU depth, scale & rounded corners
-                  Positioned.fill(
-                    child: Transform.translate(
-                      offset: Offset(mainOffsetX, 0),
-                      child: Transform.scale(
-                        scale: mainScale,
-                        alignment: Alignment.centerRight,
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(mainRadius),
-                          child: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              GestureDetector(
-                                onTap: _sidePanelOpen
-                                    ? () => _setSidePanelOpen(false)
-                                    : null,
-                                child: AbsorbPointer(
-                                  absorbing: _sidePanelOpen,
-                                  child: child,
-                                ),
-                              ),
-                              if (t > 0.01)
-                                IgnorePointer(
-                                  ignoring: !_sidePanelOpen,
-                                  child: GestureDetector(
-                                    onTap: () => _setSidePanelOpen(false),
-                                    child: Container(
-                                      color: Colors.black
-                                          .withValues(alpha: 0.16 * t),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-
-                  // Side Panel slides & scales smoothly from the right
-                  if (allowSidePanel && (t > 0.001 || _sidePanelOpen))
-                    Positioned(
-                      top: 0,
-                      bottom: 0,
-                      right: 0,
-                      width: panelWidth,
-                      child: IgnorePointer(
-                        ignoring: !_sidePanelOpen && t < 0.5,
-                        child: Transform.translate(
-                          offset: Offset(panelOffsetX, 0),
-                          child: Transform.scale(
-                            scale: panelScale,
-                            alignment: Alignment.centerLeft,
-                            child: Opacity(
-                              opacity: panelOpacity,
-                              child: Material(
-                                color: Colors.transparent,
-                                child: _DetailsSidePanel(
-                                  accent: accent,
-                                  noteCtrl: _noteCtrl,
-                                  extraNotesCtrl: _extraNotesCtrl,
-                                  locationCtrl: _locationCtrl,
-                                  paymentMethod: _paymentMethod,
-                                  onPaymentMethodChanged: (m) =>
-                                      setState(() => _paymentMethod = m),
-                                  selectedTagCount: _selectedTagIds.length,
-                                  selectedTagNames: tags
-                                      .where(
-                                        (t) => _selectedTagIds.contains(t.id),
-                                      )
-                                      .map((t) => '#${t.name}')
-                                      .toList(),
-                                  receiptFile: _pendingReceiptFile,
-                                  onPickTags: () => _pickTags(tags),
-                                  onPickReceipt: _pickReceipt,
-                                  onRemoveReceipt: () => setState(
-                                    () => _pendingReceiptFile = null,
-                                  ),
-                                  onEditLocation: _editLocation,
-                                  onClose: () => _setSidePanelOpen(false),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              );
-            },
-            child: Scaffold(
-                    backgroundColor: Colors.transparent,
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
                     appBar: AppBar(
                       title: Text(
                         widget.existingTransaction == null
@@ -761,6 +724,7 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
                                               selectedAccount,
                                               filteredCats,
                                               selectedCat,
+                                              tags,
                                             ),
                                     ),
                                   ),
@@ -876,23 +840,9 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
                               ],
                             ),
                           ),
-                          // Static-color right-edge tab button (clear in both Light & Dark)
-                          if (allowSidePanel)
-                            Positioned(
-                              right: 0,
-                              top: 132,
-                              child: _StaticEdgeTab(
-                                isOpen: _sidePanelOpen,
-                                color: colors.primaryAccent,
-                                onTap: () => _setSidePanelOpen(!_sidePanelOpen),
-                              ),
-                            ),
                         ],
                       ),
                     ),
-                  ),
-          ),
-        ),
       ),
     );
   }
@@ -905,7 +855,18 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
     Account? selectedAccount,
     List<CategoryEntity> filteredCats,
     CategoryEntity? selectedCat,
+    List<TagEntity> tags,
   ) {
+    final detailsSummaryParts = <String>[
+      if (_noteCtrl.text.trim().isNotEmpty) _noteCtrl.text.trim(),
+      if (_pendingReceiptFile != null) 'Receipt',
+      if (_selectedTagIds.isNotEmpty)
+        '${_selectedTagIds.length} tag${_selectedTagIds.length == 1 ? '' : 's'}',
+      if (_locationCtrl.text.trim().isNotEmpty) _locationCtrl.text.trim(),
+    ];
+    final detailsValue = detailsSummaryParts.isEmpty
+        ? 'Note, receipt, tags'
+        : detailsSummaryParts.join(' • ');
     return Column(
       children: [
         Expanded(
@@ -1204,13 +1165,29 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
                                   ],
                                 ),
                                 const SizedBox(height: 8),
-                                _CompactSelector(
-                                  icon: Icons.schedule_rounded,
-                                  iconColor: colors.transfer,
-                                  label: 'Date & Time',
-                                  value: DateFormat('dd MMM yyyy • hh:mm a')
-                                      .format(_selectedDate),
-                                  onTap: _pickDateTime,
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: _CompactSelector(
+                                        icon: Icons.schedule_rounded,
+                                        iconColor: colors.transfer,
+                                        label: 'Date & Time',
+                                        value: DateFormat('dd MMM, hh:mm a')
+                                            .format(_selectedDate),
+                                        onTap: _pickDateTime,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: _CompactSelector(
+                                        icon: Icons.tune_rounded,
+                                        iconColor: colors.primaryAccent,
+                                        label: 'More Details',
+                                        value: detailsValue,
+                                        onTap: () => _openMoreDetailsSheet(tags),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),
@@ -1224,7 +1201,7 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
                   hapticsEnabled: ref.watch(hapticFeedbackProvider),
                   onKeypadKey: _onKeypadTap,
                   onCalcKey: _onCalcKey,
-                  onConfirm: () => _save(accounts, filteredCats),
+                  onClear: () => setState(() => _amountText = '0'),
                 ),
               ],
             );
@@ -2001,7 +1978,10 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
       final result = await scanner.scanDocument();
       final images = result.images;
       if (images != null && images.isNotEmpty && mounted) {
-        setState(() => _pendingReceiptFile = File(images.first));
+        final file = File(images.first);
+        setState(() => _pendingReceiptFile = file);
+        _detailsRevision.value++;
+        await _autoFillFromReceipt(file);
       }
     } on MissingPluginException {
       if (mounted) {
@@ -2032,10 +2012,64 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
         maxWidth: 1600,
       );
       if (picked != null && mounted) {
-        setState(() => _pendingReceiptFile = File(picked.path));
+        final file = File(picked.path);
+        setState(() => _pendingReceiptFile = file);
+        _detailsRevision.value++;
+        await _autoFillFromReceipt(file);
       }
     } catch (e) {
       if (mounted) _showError('Could not access ${source.name}: $e');
+    }
+  }
+
+  Future<void> _autoFillFromReceipt(File file) async {
+    if (!mounted) return;
+    setState(() => _scanningReceipt = true);
+    _detailsRevision.value++;
+    try {
+      final extracted =
+          await ref.read(geminiAdvisorServiceProvider).extractReceiptDetails(
+                file,
+              );
+      if (!mounted || extracted == null) return;
+      var updated = false;
+      setState(() {
+        if (extracted.merchant != null && _noteCtrl.text.trim().isEmpty) {
+          _noteCtrl.text = extracted.merchant!;
+          updated = true;
+        }
+        if (extracted.amount != null && extracted.amount! > 0) {
+          final amt = extracted.amount!;
+          final formatted = amt == amt.roundToDouble()
+              ? amt.toInt().toString()
+              : amt.toStringAsFixed(2);
+          _amountText = formatted;
+          if (_type == TransactionType.transfer) {
+            _transferAmountCtrl.text = formatted;
+          }
+          updated = true;
+        }
+        if (extracted.date != null) {
+          final d = extracted.date!;
+          _selectedDate = DateTime(
+            d.year,
+            d.month,
+            d.day,
+            _selectedDate.hour,
+            _selectedDate.minute,
+          );
+          updated = true;
+        }
+      });
+      _detailsRevision.value++;
+      if (updated && mounted) {
+        VaultaToast.info(context, 'Auto-filled details from receipt ✦');
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _scanningReceipt = false);
+        _detailsRevision.value++;
+      }
     }
   }
 
@@ -2723,395 +2757,529 @@ class _SegmentItem extends StatelessWidget {
   }
 }
 
-class _StaticEdgeTab extends StatelessWidget {
-  const _StaticEdgeTab({
-    required this.isOpen,
-    required this.color,
-    required this.onTap,
-  });
 
-  final bool isOpen;
-  final Color color;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      label: 'Open tag, receipt and location panel',
-      button: true,
-      child: GestureDetector(
-        onTap: onTap,
-        child: ClipPath(
-          clipper: const _AngledTabClipper(),
-          child: Container(
-            width: 22,
-            height: 74,
-            color: color,
-            alignment: const Alignment(0.1, 0),
-            child: Icon(
-              isOpen ? Icons.chevron_right_rounded : Icons.chevron_left_rounded,
-              size: 18,
-              color: Colors.white,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Angled `\ | /` trapezoid tab silhouette.
-class _AngledTabClipper extends CustomClipper<Path> {
-  const _AngledTabClipper();
-
-  @override
-  Path getClip(Size size) {
-    final w = size.width;
-    final h = size.height;
-    const bevel = 16.0;
-    return Path()
-      ..moveTo(w, 0)
-      ..lineTo(4, bevel)
-      ..quadraticBezierTo(0, bevel + 4, 0, bevel + 8)
-      ..lineTo(0, h - bevel - 8)
-      ..quadraticBezierTo(0, h - bevel - 4, 4, h - bevel)
-      ..lineTo(w, h)
-      ..close();
-  }
-
-  @override
-  bool shouldReclip(_AngledTabClipper oldClipper) => false;
-}
-
-class _DetailsSidePanel extends StatelessWidget {
-  const _DetailsSidePanel({
-    required this.accent,
+class _MoreDetailsBottomSheet extends StatelessWidget {
+  const _MoreDetailsBottomSheet({
     required this.noteCtrl,
     required this.extraNotesCtrl,
     required this.locationCtrl,
+    required this.recentMerchants,
     required this.paymentMethod,
     required this.onPaymentMethodChanged,
     required this.selectedTagCount,
-    this.selectedTagNames = const [],
     required this.receiptFile,
+    required this.scanningReceipt,
+    required this.showSplitOption,
+    required this.splitEnabled,
+    required this.splitPersonCtrl,
+    required this.splitOwedCtrl,
+    required this.onSplitChanged,
     required this.onPickTags,
     required this.onPickReceipt,
     required this.onRemoveReceipt,
     required this.onEditLocation,
-    required this.onClose,
+    required this.onReset,
+    required this.onDone,
   });
 
-  final Color accent;
   final TextEditingController noteCtrl;
   final TextEditingController extraNotesCtrl;
   final TextEditingController locationCtrl;
+  final List<String> recentMerchants;
   final String? paymentMethod;
   final ValueChanged<String?> onPaymentMethodChanged;
   final int selectedTagCount;
-  final List<String> selectedTagNames;
   final File? receiptFile;
+  final bool scanningReceipt;
+  final bool showSplitOption;
+  final bool splitEnabled;
+  final TextEditingController splitPersonCtrl;
+  final TextEditingController splitOwedCtrl;
+  final ValueChanged<bool> onSplitChanged;
   final VoidCallback onPickTags;
   final VoidCallback onPickReceipt;
   final VoidCallback onRemoveReceipt;
   final VoidCallback onEditLocation;
-  final VoidCallback onClose;
+  final VoidCallback onReset;
+  final VoidCallback onDone;
 
-  static const _paymentMethods = ['UPI', 'Card', 'Cash', 'NetBanking', 'Wallet'];
+  static const _paymentMethods = ['UPI', 'Card', 'Cash', 'Wallet', 'NetBanking'];
 
   @override
   Widget build(BuildContext context) {
     final colors = context.vaultaColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final obsidianOrBlue = isDark ? colors.primaryAccent : const Color(0xFF111827);
+    final surfaceBg = isDark ? const Color(0xFF0F172A) : const Color(0xFFFAF9F7);
+    final fieldBg = isDark ? Colors.white.withValues(alpha: 0.08) : Colors.white;
+    final borderCol =
+        isDark ? Colors.white.withValues(alpha: 0.12) : const Color(0xFFE5E7EB);
+    final locationText = locationCtrl.text.trim();
 
     return Container(
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF0B1224) : const Color(0xFFF6F8FC),
-        border: Border(left: BorderSide(color: colors.glassBorder)),
+        color: surfaceBg,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        border: Border(top: BorderSide(color: borderCol)),
       ),
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
+      padding: EdgeInsets.fromLTRB(20, 10, 20, 18 + bottomInset),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Centered 36x4 drag handle pill
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: colors.textSecondary.withValues(alpha: 0.32),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            // Compact Header: More Details + Reset / X
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'More Details',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                  ),
+                ),
+                TextButton(
+                  style: TextButton.styleFrom(
+                    foregroundColor: colors.textSecondary,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    minimumSize: const Size(0, 32),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: onReset,
+                  child: const Text(
+                    'Reset',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Close',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: onDone,
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+
+            // Title / Merchant Input
+            TextField(
+              controller: noteCtrl,
+              textInputAction: TextInputAction.next,
+              decoration: InputDecoration(
+                hintText: 'Where did you spend? e.g., Swiggy, Metro',
+                prefixIcon: const Icon(Icons.storefront_outlined, size: 20),
+                filled: true,
+                fillColor: fieldBg,
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(color: borderCol),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(color: borderCol),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(color: obsidianOrBlue, width: 1.4),
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            // Quick-tap recent merchant pills
+            SizedBox(
+              height: 32,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: recentMerchants.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 6),
+                itemBuilder: (_, i) {
+                  final merchant = recentMerchants[i];
+                  return ActionChip(
+                    label: Text(
+                      merchant,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                    backgroundColor: fieldBg,
+                    side: BorderSide(color: borderCol),
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    visualDensity: VisualDensity.compact,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                    ),
+                    onPressed: () {
+                      noteCtrl.text = merchant;
+                      noteCtrl.selection = TextSelection.fromPosition(
+                        TextPosition(offset: merchant.length),
+                      );
+                    },
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 14),
+
+            // Payment Method: Single horizontal scrollable pill row
+            Text(
+              'Payment Method',
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: colors.textSecondary,
+                  ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 36,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: _paymentMethods.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (_, i) {
+                  final method = _paymentMethods[i];
+                  final selected = paymentMethod == method;
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                    onTap: () =>
+                        onPaymentMethodChanged(selected ? null : method),
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: selected ? obsidianOrBlue : fieldBg,
+                        borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                        border: Border.all(
+                          color: selected ? obsidianOrBlue : borderCol,
+                        ),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        method,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: selected ? Colors.white : colors.textPrimary,
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(height: 14),
+
+            // Compact 3-pill Attachments Bar: Tags, Scan Receipt ✦, Location
+            Row(
+              children: [
+                Expanded(
+                  child: _CompactActionPill(
+                    icon: Icons.tag_rounded,
+                    label: selectedTagCount > 0
+                        ? '$selectedTagCount Tag${selectedTagCount == 1 ? '' : 's'}'
+                        : 'Add Tags',
+                    isActive: selectedTagCount > 0,
+                    activeColor: obsidianOrBlue,
+                    fieldBg: fieldBg,
+                    borderCol: borderCol,
+                    onTap: onPickTags,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _CompactActionPill(
+                    icon: Icons.photo_camera_outlined,
+                    label: scanningReceipt
+                        ? 'Scanning...'
+                        : (receiptFile != null ? '1 Photo' : 'Receipt ✦'),
+                    isActive: receiptFile != null || scanningReceipt,
+                    activeColor: colors.primaryAccent,
+                    fieldBg: fieldBg,
+                    borderCol: borderCol,
+                    isLoading: scanningReceipt,
+                    onTap: onPickReceipt,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _CompactActionPill(
+                    icon: Icons.location_on_outlined,
+                    label: locationText.isNotEmpty ? locationText : 'Location',
+                    isActive: locationText.isNotEmpty,
+                    activeColor: colors.transfer,
+                    fieldBg: fieldBg,
+                    borderCol: borderCol,
+                    onTap: onEditLocation,
+                  ),
+                ),
+              ],
+            ),
+
+            if (receiptFile != null) ...[
+              const SizedBox(height: 10),
+              Stack(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: accent.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(Icons.auto_awesome_rounded, color: accent, size: 18),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Extra Details',
-                          style: Theme.of(context).textTheme.titleMedium,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        Text(
-                          'Note, tags, receipt & location',
-                          style: Theme.of(context).textTheme.labelMedium,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(14),
+                    child: Image.file(
+                      receiptFile!,
+                      height: 92,
+                      width: double.infinity,
+                      fit: BoxFit.cover,
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Close',
-                    onPressed: onClose,
-                    icon: const Icon(Icons.close_rounded),
+                  Positioned(
+                    top: 6,
+                    right: 6,
+                    child: IconButton.filled(
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.black54,
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(28, 28),
+                        padding: EdgeInsets.zero,
+                      ),
+                      tooltip: 'Remove Receipt',
+                      onPressed: onRemoveReceipt,
+                      icon: const Icon(Icons.close_rounded, size: 15),
+                    ),
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: noteCtrl,
-                maxLines: 2,
-                decoration: InputDecoration(
-                  hintText: 'Merchant or note (e.g. Swiggy, Metro)',
-                  prefixIcon: const Icon(Icons.edit_note_rounded),
-                  filled: true,
-                  fillColor: isDark
-                      ? Colors.white.withValues(alpha: 0.08)
-                      : Colors.white,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    borderSide: BorderSide.none,
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(16),
-                    borderSide: BorderSide.none,
-                  ),
+            ],
+
+            const SizedBox(height: 12),
+            // Compact single-line expandable Note input
+            TextField(
+              controller: extraNotesCtrl,
+              minLines: 1,
+              maxLines: 3,
+              decoration: InputDecoration(
+                hintText: 'Add a note...',
+                prefixIcon: const Icon(Icons.notes_rounded, size: 20),
+                filled: true,
+                fillColor: fieldBg,
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(color: borderCol),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(color: borderCol),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(color: obsidianOrBlue, width: 1.4),
                 ),
               ),
-              const SizedBox(height: 14),
-              Expanded(
-                child: ListView(
+            ),
+            if (showSplitOption) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                decoration: BoxDecoration(
+                  color: fieldBg,
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: borderCol),
+                ),
+                child: Column(
                   children: [
-                    _SideActionCard(
-                      icon: Icons.label_outline_rounded,
-                      color: accent,
-                      title: 'Tags',
-                      subtitle: selectedTagCount == 0
-                          ? 'Add labels to organize'
-                          : selectedTagNames.join(', '),
-                      isActive: selectedTagCount > 0,
-                      onTap: onPickTags,
-                    ),
-                    const SizedBox(height: 10),
-                    _SideActionCard(
-                      icon: Icons.photo_camera_outlined,
-                      color: colors.primaryAccent,
-                      title: 'Receipt',
-                      subtitle: receiptFile != null
-                          ? 'Receipt attached ✓'
-                          : 'Attach bill or photo',
-                      isActive: receiptFile != null,
-                      onTap: onPickReceipt,
-                    ),
-                    if (receiptFile != null) ...[
-                      const SizedBox(height: 8),
-                      Stack(
-                        children: [
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(14),
-                            child: Image.file(
-                              receiptFile!,
-                              height: 110,
-                              width: double.infinity,
-                              fit: BoxFit.cover,
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.call_split_rounded,
+                          size: 18,
+                          color: splitEnabled
+                              ? colors.income
+                              : colors.textSecondary,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Split Expense (Track Owed)',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: colors.textPrimary,
                             ),
                           ),
-                          Positioned(
-                            top: 6,
-                            right: 6,
-                            child: IconButton.filled(
-                              style: IconButton.styleFrom(
-                                backgroundColor: Colors.black54,
-                                foregroundColor: Colors.white,
+                        ),
+                        Switch.adaptive(
+                          value: splitEnabled,
+                          onChanged: onSplitChanged,
+                        ),
+                      ],
+                    ),
+                    if (splitEnabled) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              controller: splitPersonCtrl,
+                              decoration: InputDecoration(
+                                hintText: 'Friend / Group',
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 10,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                  borderSide: BorderSide(color: borderCol),
+                                ),
                               ),
-                              tooltip: 'Remove Receipt',
-                              onPressed: onRemoveReceipt,
-                              icon: const Icon(Icons.close_rounded, size: 16),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: splitOwedCtrl,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                decimal: true,
+                              ),
+                              decoration: InputDecoration(
+                                hintText: 'Owed ₹ (50% default)',
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 10,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                  borderSide: BorderSide(color: borderCol),
+                                ),
+                              ),
                             ),
                           ),
                         ],
                       ),
+                      const SizedBox(height: 6),
                     ],
-                    const SizedBox(height: 10),
-                    _SideActionCard(
-                      icon: Icons.location_on_outlined,
-                      color: colors.transfer,
-                      title: 'Location',
-                      subtitle: locationCtrl.text.trim().isEmpty
-                          ? 'Select saved or enter place'
-                          : locationCtrl.text.trim(),
-                      isActive: locationCtrl.text.trim().isNotEmpty,
-                      onTap: onEditLocation,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Payment Method',
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: colors.textSecondary,
-                          ),
-                    ),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final method in _paymentMethods)
-                          ChoiceChip(
-                            label: Text(method),
-                            selected: paymentMethod == method,
-                            onSelected: (selected) => onPaymentMethodChanged(
-                              selected ? method : null,
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: extraNotesCtrl,
-                      maxLines: 2,
-                      decoration: InputDecoration(
-                        hintText: 'Additional notes (optional)',
-                        prefixIcon: const Icon(Icons.notes_rounded),
-                        filled: true,
-                        fillColor: isDark
-                            ? Colors.white.withValues(alpha: 0.08)
-                            : Colors.white,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: BorderSide.none,
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: BorderSide.none,
-                        ),
-                      ),
-                    ),
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
-              DecoratedBox(
-                decoration: BoxDecoration(
+            ],
+            const SizedBox(height: 16),
+
+            // Primary CTA: Full-width Done pill in Obsidian Black / Vaulta Blue
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: obsidianOrBlue,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(VaultaRadii.pill),
-                  color: accent,
-                ),
-                child: FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: Colors.transparent,
-                    shadowColor: Colors.transparent,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(VaultaRadii.pill),
-                    ),
-                  ),
-                  onPressed: onClose,
-                  child: const Text(
-                    'Done',
-                    style: TextStyle(
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
-                  ),
                 ),
               ),
-            ],
-          ),
+              onPressed: onDone,
+              child: const Text(
+                'Done',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _SideActionCard extends StatelessWidget {
-  const _SideActionCard({
+class _CompactActionPill extends StatelessWidget {
+  const _CompactActionPill({
     required this.icon,
-    required this.color,
-    required this.title,
-    required this.subtitle,
+    required this.label,
     required this.isActive,
+    required this.activeColor,
+    required this.fieldBg,
+    required this.borderCol,
     required this.onTap,
+    this.isLoading = false,
   });
 
   final IconData icon;
-  final Color color;
-  final String title;
-  final String subtitle;
+  final String label;
   final bool isActive;
+  final Color activeColor;
+  final Color fieldBg;
+  final Color borderCol;
   final VoidCallback onTap;
+  final bool isLoading;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.vaultaColors;
-    return GlassCard(
-      level: GlassSurfaceLevel.standard,
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
       onTap: onTap,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      child: Row(
-        children: [
-          Container(
-            width: 38,
-            height: 38,
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: isActive ? 0.24 : 0.14),
-              borderRadius: BorderRadius.circular(11),
-            ),
-            child: Icon(icon, color: color, size: 20),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+        decoration: BoxDecoration(
+          color: isActive ? activeColor.withValues(alpha: 0.12) : fieldBg,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isActive ? activeColor.withValues(alpha: 0.45) : borderCol,
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: Theme.of(context).textTheme.titleMedium),
-                if (isActive) ...[
-                  const SizedBox(height: 4),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: color.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(VaultaRadii.pill),
-                    ),
-                    child: Text(
-                      subtitle,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: color,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ] else
-                  Text(
-                    subtitle,
-                    style: Theme.of(context).textTheme.bodyMedium,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-              ],
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            if (isLoading)
+              SizedBox(
+                width: 14,
+                height: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: activeColor,
+                ),
+              )
+            else
+              Icon(
+                icon,
+                size: 16,
+                color: isActive ? activeColor : colors.textSecondary,
+              ),
+            const SizedBox(width: 5),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: isActive ? activeColor : colors.textPrimary,
+                ),
+              ),
             ),
-          ),
-          Icon(Icons.chevron_right_rounded, color: colors.textSecondary),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -3254,7 +3422,7 @@ class _TransformerMorphKeypad extends StatelessWidget {
     required this.hapticsEnabled,
     required this.onKeypadKey,
     required this.onCalcKey,
-    required this.onConfirm,
+    required this.onClear,
   });
 
   final double progress;
@@ -3262,7 +3430,7 @@ class _TransformerMorphKeypad extends StatelessWidget {
   final bool hapticsEnabled;
   final ValueChanged<String> onKeypadKey;
   final ValueChanged<String> onCalcKey;
-  final VoidCallback onConfirm;
+  final VoidCallback onClear;
 
   static final Curve _spring = _SpringPhysicsCurve();
 
@@ -3571,15 +3739,21 @@ class _TransformerMorphKeypad extends StatelessWidget {
                 ),
               ),
 
-              // 5. Tall blue '✓' morphing into '='
+              // 5. Tall 'AC' (Clear) morphing into '=' in calculator mode
               Positioned(
                 left: eqX,
                 top: eqY,
                 width: colW,
                 height: eqH,
                 child: Material(
-                  color: accent,
-                  borderRadius: BorderRadius.circular(lerpDouble(18, 16, eqEased)!),
+                  color: eqEased >= 0.5 ? accent : bsBg,
+                  shape: RoundedRectangleBorder(
+                    borderRadius:
+                        BorderRadius.circular(lerpDouble(18, 16, eqEased)!),
+                    side: eqEased >= 0.5
+                        ? BorderSide.none
+                        : BorderSide(color: bsBorder),
+                  ),
                   child: InkWell(
                     borderRadius:
                         BorderRadius.circular(lerpDouble(18, 16, eqEased)!),
@@ -3590,7 +3764,7 @@ class _TransformerMorphKeypad extends StatelessWidget {
                       if (t >= 0.5) {
                         onCalcKey('=');
                       } else {
-                        onConfirm();
+                        onClear();
                       }
                     },
                     child: Center(
@@ -3614,10 +3788,15 @@ class _TransformerMorphKeypad extends StatelessWidget {
                                       ),
                                 ),
                               )
-                            : const Icon(
-                                Icons.check_rounded,
-                                size: 26,
-                                color: Colors.white,
+                            : Text(
+                                'AC',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleMedium
+                                    ?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                      color: colors.textSecondary,
+                                    ),
                               ),
                       ),
                     ),

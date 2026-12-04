@@ -369,6 +369,7 @@ class WalletRepository {
           .go();
       await (_db.delete(_db.tags)..where((t) => t.id.equals(tagId))).go();
     });
+    await _recordDeletedId('deleted_tag_ids', tagId);
   }
 
   // ---------------------------------------------------------------------------
@@ -678,9 +679,15 @@ class WalletRepository {
   }
 
   Future<void> softDeleteTransaction(String transactionId) async {
+    final now = DateTime.now();
     await (_db.update(_db.transactions)
           ..where((t) => t.id.equals(transactionId)))
-        .write(db.TransactionsCompanion(deletedAt: Value(DateTime.now())));
+        .write(
+      db.TransactionsCompanion(
+        deletedAt: Value(now),
+        updatedAt: Value(now),
+      ),
+    );
   }
 
   Stream<Map<String, List<String>>> watchAllTransactionTagIds() {
@@ -699,7 +706,12 @@ class WalletRepository {
     await _db.transaction(() async {
       await (_db.update(_db.transactions)
             ..where((t) => t.id.isIn(transactionIds)))
-          .write(db.TransactionsCompanion(deletedAt: Value(now)));
+          .write(
+        db.TransactionsCompanion(
+          deletedAt: Value(now),
+          updatedAt: Value(now),
+        ),
+      );
     });
   }
 
@@ -764,9 +776,41 @@ class WalletRepository {
   }
 
   Future<void> removeAttachment(String attachmentId) async {
+    final existing = await (_db.select(_db.attachments)
+          ..where((a) => a.id.equals(attachmentId)))
+        .getSingleOrNull();
     await (_db.delete(_db.attachments)
           ..where((a) => a.id.equals(attachmentId)))
         .go();
+    if (existing == null) return;
+
+    const tombstoneKey = 'deleted_attachment_items';
+    final row = await (_db.select(_db.appSettings)
+          ..where((s) => s.key.equals(tombstoneKey)))
+        .getSingleOrNull();
+    final items = <Map<String, dynamic>>[];
+    if (row != null && row.value.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(row.value);
+        if (decoded is List) {
+          for (final item in decoded) {
+            if (item is Map) {
+              items.add(Map<String, dynamic>.from(item));
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    if (!items.any((e) => e['id'] == existing.id)) {
+      items.add({'id': existing.id, 'localPath': existing.localPath});
+      await _db.into(_db.appSettings).insertOnConflictUpdate(
+            db.AppSettingsCompanion.insert(
+              key: tombstoneKey,
+              value: jsonEncode(items),
+              updatedAt: DateTime.now(),
+            ),
+          );
+    }
   }
 
   Future<void> deleteAllLocalData() async {

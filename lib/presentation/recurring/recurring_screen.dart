@@ -19,7 +19,7 @@ import '../widgets/vaulta_popup_menu.dart';
 import '../widgets/vaulta_toast.dart';
 import 'add_edit_recurring_screen.dart';
 
-enum _RecurringFilter { all, income, bills }
+enum _RecurringFilter { all, income, bills, subscriptions }
 
 enum _CardMenuAction { payEarly, edit, togglePause, delete }
 
@@ -32,6 +32,14 @@ class RecurringScreen extends ConsumerStatefulWidget {
 
 class _RecurringScreenState extends ConsumerState<RecurringScreen> {
   _RecurringFilter _filter = _RecurringFilter.all;
+
+  @override
+  void initState() {
+    super.initState();
+    Future.microtask(
+      () => ref.read(recurringRepositoryProvider).ensureOpenOccurrences(),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -61,6 +69,10 @@ class _RecurringScreenState extends ConsumerState<RecurringScreen> {
     final expenseRules = rules
         .where((r) => r.type == RecurringRuleType.expectedExpense)
         .toList();
+    final manualBillRules =
+        expenseRules.where((r) => !r.autoCreateEnabled).toList();
+    final autoDebitRules =
+        expenseRules.where((r) => r.autoCreateEnabled).toList();
 
     final dueSoonMinor = occurrences
         .where(
@@ -79,10 +91,64 @@ class _RecurringScreenState extends ConsumerState<RecurringScreen> {
             .fold<int>(0, (sum, r) => sum + r.amountMinor);
 
     final showIncomeSection =
-        _filter != _RecurringFilter.bills &&
+        (_filter == _RecurringFilter.all ||
+            _filter == _RecurringFilter.income) &&
         (salaries.isNotEmpty || incomeRules.isNotEmpty);
-    final showExpenseSection =
-        _filter != _RecurringFilter.income && expenseRules.isNotEmpty;
+    final showBillsSection =
+        (_filter == _RecurringFilter.all ||
+            _filter == _RecurringFilter.bills) &&
+        manualBillRules.isNotEmpty;
+    final showSubsSection =
+        (_filter == _RecurringFilter.all ||
+            _filter == _RecurringFilter.subscriptions) &&
+        autoDebitRules.isNotEmpty;
+
+    final totalCount = salaries.length + rules.length;
+    final incomeCount = salaries.length + incomeRules.length;
+    final billsCount = manualBillRules.length;
+    final subsCount = autoDebitRules.length;
+
+    Widget buildRuleCard(RecurringRuleEntity rule) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: _RecurringRuleCard(
+          rule: rule,
+          category: catById[rule.categoryId],
+          openOccurrence: occurrences
+              .where(
+                (o) =>
+                    o.recurringRuleId == rule.id &&
+                    (o.status == OccurrenceStatus.upcoming ||
+                        o.status == OccurrenceStatus.overdue),
+              )
+              .firstOrNull,
+          hideBalances: hideBalances,
+          onTap: () => _openRuleDetailsSheet(
+            context,
+            rule,
+            catById[rule.categoryId],
+            occurrences.where((o) => o.recurringRuleId == rule.id).toList(),
+            txs,
+            accountNames,
+            hideBalances,
+          ),
+          onMarkPaid: (occId) =>
+              ref.read(recurringRepositoryProvider).markOccurrencePaid(occId),
+          onSkip: (occId) =>
+              ref.read(recurringRepositoryProvider).skipOccurrence(occId),
+          onEdit: () => _openEditRuleSheet(context, rule),
+          onDelete: () => _confirmDeleteRule(context, rule),
+          onTogglePause: () => ref
+              .read(recurringRepositoryProvider)
+              .setRuleStatus(
+                rule.id,
+                rule.status == RecurringStatus.active
+                    ? RecurringStatus.paused
+                    : RecurringStatus.active,
+              ),
+        ),
+      );
+    }
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 120),
@@ -107,16 +173,77 @@ class _RecurringScreenState extends ConsumerState<RecurringScreen> {
           child: Row(
             children: [
               for (final f in _RecurringFilter.values) ...[
-                ChoiceChip(
-                  label: Text(
-                    f == _RecurringFilter.all
-                        ? 'All'
-                        : (f == _RecurringFilter.income
-                            ? 'Income / Salary'
-                            : 'Bills & Subscriptions'),
-                  ),
-                  selected: _filter == f,
-                  onSelected: (_) => setState(() => _filter = f),
+                Builder(
+                  builder: (context) {
+                    final selected = _filter == f;
+                    final (label, count) = switch (f) {
+                      _RecurringFilter.all => ('All', totalCount),
+                      _RecurringFilter.income => ('Salary & In', incomeCount),
+                      _RecurringFilter.bills => ('Bills & EMIs', billsCount),
+                      _RecurringFilter.subscriptions =>
+                        ('Subscriptions', subsCount),
+                    };
+                    return GestureDetector(
+                      onTap: () => setState(() => _filter = f),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 160),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 13,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: selected
+                              ? colors.primaryAccent
+                              : colors.glassSurface,
+                          borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                          border: Border.all(
+                            color: selected
+                                ? colors.primaryAccent
+                                : colors.glassBorder,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              label,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: selected
+                                    ? Colors.white
+                                    : colors.textPrimary,
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 1,
+                              ),
+                              decoration: BoxDecoration(
+                                color: selected
+                                    ? Colors.white.withValues(alpha: 0.22)
+                                    : colors.glassBorder.withValues(alpha: 0.5),
+                                borderRadius:
+                                    BorderRadius.circular(VaultaRadii.pill),
+                              ),
+                              child: Text(
+                                '$count',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: selected
+                                      ? Colors.white
+                                      : colors.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
                 ),
                 const SizedBox(width: 8),
               ],
@@ -153,11 +280,24 @@ class _RecurringScreenState extends ConsumerState<RecurringScreen> {
                           ),
                         ),
                         const SizedBox(width: 10),
-                        Text(
-                          'Recurring Monthly Outflow',
-                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                fontWeight: FontWeight.w600,
-                              ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Recurring Monthly Outflow',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodyMedium
+                                  ?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                            Text(
+                              'Fixed bills, EMIs & subscriptions',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .labelSmall
+                                  ?.copyWith(color: colors.textSecondary),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -266,6 +406,16 @@ class _RecurringScreenState extends ConsumerState<RecurringScreen> {
                 ),
                 const SizedBox(height: 16),
                 FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor:
+                        Theme.of(context).brightness == Brightness.dark
+                            ? colors.primaryAccent
+                            : const Color(0xFF111827),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                    ),
+                  ),
                   onPressed: () => _openAddSheet(context),
                   icon: const Icon(Icons.add_rounded),
                   label: const Text('Add Schedule'),
@@ -275,9 +425,10 @@ class _RecurringScreenState extends ConsumerState<RecurringScreen> {
           ),
 
         if (showIncomeSection) ...[
-          Text(
-            'Expected Income & Salary',
-            style: Theme.of(context).textTheme.titleMedium,
+          _RecurringSectionHeader(
+            title: 'Expected Income & Salary',
+            count: incomeCount,
+            color: colors.income,
           ),
           const SizedBox(height: 8),
           for (final s in salaries) ...[
@@ -306,100 +457,47 @@ class _RecurringScreenState extends ConsumerState<RecurringScreen> {
             ),
             const SizedBox(height: 10),
           ],
-          for (final rule in incomeRules) ...[
-            _RecurringRuleCard(
-              rule: rule,
-              category: catById[rule.categoryId],
-              openOccurrence: occurrences
-                  .where(
-                    (o) =>
-                        o.recurringRuleId == rule.id &&
-                        (o.status == OccurrenceStatus.upcoming ||
-                            o.status == OccurrenceStatus.overdue),
-                  )
-                  .firstOrNull,
-              hideBalances: hideBalances,
-              onTap: () => _openRuleDetailsSheet(
-                context,
-                rule,
-                catById[rule.categoryId],
-                occurrences
-                    .where((o) => o.recurringRuleId == rule.id)
-                    .toList(),
-                txs,
-                accountNames,
-                hideBalances,
-              ),
-              onMarkPaid: (occId) => ref
-                  .read(recurringRepositoryProvider)
-                  .markOccurrencePaid(occId),
-              onSkip: (occId) =>
-                  ref.read(recurringRepositoryProvider).skipOccurrence(occId),
-              onEdit: () => _openEditRuleSheet(context, rule),
-              onDelete: () => _confirmDeleteRule(context, rule),
-              onTogglePause: () => ref
-                  .read(recurringRepositoryProvider)
-                  .setRuleStatus(
-                    rule.id,
-                    rule.status == RecurringStatus.active
-                        ? RecurringStatus.paused
-                        : RecurringStatus.active,
-                  ),
-            ),
-            const SizedBox(height: 10),
-          ],
+          for (final rule in incomeRules) buildRuleCard(rule),
           const SizedBox(height: 8),
         ],
 
-        if (showExpenseSection) ...[
-          Text(
-            'Bills & Subscriptions',
-            style: Theme.of(context).textTheme.titleMedium,
+        if (showBillsSection) ...[
+          _RecurringSectionHeader(
+            title: 'Bills & EMIs',
+            count: billsCount,
+            color: colors.expense,
           ),
           const SizedBox(height: 8),
-          for (final rule in expenseRules) ...[
-            _RecurringRuleCard(
-              rule: rule,
-              category: catById[rule.categoryId],
-              openOccurrence: occurrences
-                  .where(
-                    (o) =>
-                        o.recurringRuleId == rule.id &&
-                        (o.status == OccurrenceStatus.upcoming ||
-                            o.status == OccurrenceStatus.overdue),
-                  )
-                  .firstOrNull,
-              hideBalances: hideBalances,
-              onTap: () => _openRuleDetailsSheet(
-                context,
-                rule,
-                catById[rule.categoryId],
-                occurrences
-                    .where((o) => o.recurringRuleId == rule.id)
-                    .toList(),
-                txs,
-                accountNames,
-                hideBalances,
-              ),
-              onMarkPaid: (occId) => ref
-                  .read(recurringRepositoryProvider)
-                  .markOccurrencePaid(occId),
-              onSkip: (occId) =>
-                  ref.read(recurringRepositoryProvider).skipOccurrence(occId),
-              onEdit: () => _openEditRuleSheet(context, rule),
-              onDelete: () => _confirmDeleteRule(context, rule),
-              onTogglePause: () => ref
-                  .read(recurringRepositoryProvider)
-                  .setRuleStatus(
-                    rule.id,
-                    rule.status == RecurringStatus.active
-                        ? RecurringStatus.paused
-                        : RecurringStatus.active,
-                  ),
-            ),
-            const SizedBox(height: 10),
-          ],
+          for (final rule in manualBillRules) buildRuleCard(rule),
+          const SizedBox(height: 8),
         ],
+
+        if (showSubsSection) ...[
+          _RecurringSectionHeader(
+            title: 'Subscriptions & Auto-Debit',
+            count: subsCount,
+            color: colors.primaryAccent,
+          ),
+          const SizedBox(height: 8),
+          for (final rule in autoDebitRules) buildRuleCard(rule),
+        ],
+
+        if ((salaries.isNotEmpty || rules.isNotEmpty) &&
+            !showIncomeSection &&
+            !showBillsSection &&
+            !showSubsSection)
+          GlassCard(
+            level: GlassSurfaceLevel.standard,
+            padding: const EdgeInsets.all(20),
+            child: Center(
+              child: Text(
+                'No schedules in this category yet.',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: colors.textSecondary,
+                    ),
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -1175,10 +1273,18 @@ class _SalaryCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              CircleAvatar(
-                radius: 20,
-                backgroundColor: colors.income.withValues(alpha: 0.16),
-                child: Icon(Icons.payments_rounded, color: colors.income, size: 20),
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: colors.income.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  Icons.payments_rounded,
+                  color: colors.income,
+                  size: 20,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -1187,11 +1293,18 @@ class _SalaryCard extends StatelessWidget {
                   children: [
                     Text(
                       salary.name,
-                      style: Theme.of(context).textTheme.titleMedium,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                     ),
+                    const SizedBox(height: 2),
                     Text(
-                      'Expected: ${DateFormat('dd MMM yyyy').format(salary.nextDueDate)} • ${_dueCountdown(salary.nextDueDate)}',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      'Next: ${DateFormat('dd MMM yyyy').format(salary.nextDueDate)} • ${_dueCountdown(salary.nextDueDate)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
                             color: isOverdue && !paused
                                 ? colors.warning
                                 : colors.textSecondary,
@@ -1200,14 +1313,15 @@ class _SalaryCard extends StatelessWidget {
                   ],
                 ),
               ),
+              const SizedBox(width: 8),
               Text(
                 hideBalances
                     ? Money.masked()
                     : '+${Money.format(salary.expectedAmountMinor)}',
-                style: Theme.of(context)
-                    .textTheme
-                    .titleMedium
-                    ?.copyWith(color: colors.income, fontWeight: FontWeight.w700),
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      color: colors.income,
+                      fontWeight: FontWeight.w800,
+                    ),
               ),
               VaultaPopupMenu<_CardMenuAction>(
                 onSelected: (action) {
@@ -1248,45 +1362,46 @@ class _SalaryCard extends StatelessWidget {
           const SizedBox(height: 10),
           Row(
             children: [
-              if (isOverdue && !paused)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: colors.warning.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    'Pending / Overdue',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: colors.warning,
-                    ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: (paused
+                          ? colors.textSecondary
+                          : (isOverdue ? colors.warning : colors.income))
+                      .withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                ),
+                child: Text(
+                  paused
+                      ? 'Paused'
+                      : (isOverdue
+                          ? 'Pending / Overdue'
+                          : _dueCountdown(salary.nextDueDate)),
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: paused
+                        ? colors.textSecondary
+                        : (isOverdue ? colors.warning : colors.income),
                   ),
                 ),
-              if (paused)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: colors.textSecondary.withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    'Paused',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: colors.textSecondary,
-                    ),
-                  ),
-                ),
+              ),
               const Spacer(),
               if (!paused)
-                FilledButton.tonal(
+                FilledButton.icon(
                   onPressed: onConfirmReceived,
-                  child: const Text('Mark Received'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: colors.income,
+                    foregroundColor: Colors.white,
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                  ),
+                  icon: const Icon(Icons.check_rounded, size: 16),
+                  label: const Text('Mark Received'),
                 ),
             ],
           ),
@@ -1367,9 +1482,13 @@ class _RecurringRuleCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              CircleAvatar(
-                radius: 20,
-                backgroundColor: catColor.withValues(alpha: 0.16),
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: catColor.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                ),
                 child: Icon(
                   category != null
                       ? categoryIconFor(category!.icon)
@@ -1385,12 +1504,18 @@ class _RecurringRuleCard extends StatelessWidget {
                   children: [
                     Text(
                       rule.name,
-                      style: Theme.of(context).textTheme.titleMedium,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${_frequencyLabel(rule.frequency, rule.intervalValue)} • Next: ${DateFormat('dd MMM').format(rule.nextDueDate)} (${_dueCountdown(rule.nextDueDate)})',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      '${_frequencyLabel(rule.frequency, rule.intervalValue)} • Next ${DateFormat('dd MMM').format(rule.nextDueDate)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
                             color: overdue && !paused
                                 ? colors.warning
                                 : colors.textSecondary,
@@ -1399,6 +1524,7 @@ class _RecurringRuleCard extends StatelessWidget {
                   ],
                 ),
               ),
+              const SizedBox(width: 8),
               Text(
                 hideBalances
                     ? Money.masked()
@@ -1406,7 +1532,7 @@ class _RecurringRuleCard extends StatelessWidget {
                 style: Theme.of(context)
                     .textTheme
                     .titleMedium
-                    ?.copyWith(color: accent, fontWeight: FontWeight.w700),
+                    ?.copyWith(color: accent, fontWeight: FontWeight.w800),
               ),
               VaultaPopupMenu<_CardMenuAction>(
                 onSelected: (action) {
@@ -1504,18 +1630,33 @@ class _RecurringRuleCard extends StatelessWidget {
             ],
           ),
           if (!paused && openOccurrence != null && isActionableDue) ...[
-            const SizedBox(height: 10),
+            const Divider(height: 20),
             Row(
-              mainAxisAlignment: MainAxisAlignment.end,
               children: [
-                TextButton(
-                  onPressed: () => onSkip(openOccurrence!.id),
-                  child: const Text('Skip'),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => onSkip(openOccurrence!.id),
+                    style: OutlinedButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                    ),
+                    child: const Text('Skip'),
+                  ),
                 ),
-                const SizedBox(width: 8),
-                FilledButton.tonal(
-                  onPressed: () => onMarkPaid(openOccurrence!.id),
-                  child: Text(isExpense ? 'Mark Paid' : 'Mark Received'),
+                const SizedBox(width: 10),
+                Expanded(
+                  flex: 2,
+                  child: FilledButton.icon(
+                    onPressed: () => onMarkPaid(openOccurrence!.id),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: accent,
+                      foregroundColor: Colors.white,
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(vertical: 10),
+                    ),
+                    icon: const Icon(Icons.check_rounded, size: 16),
+                    label: Text(isExpense ? 'Mark Paid' : 'Mark Received'),
+                  ),
                 ),
               ],
             ),
@@ -1553,6 +1694,49 @@ class _SummaryMiniStat extends StatelessWidget {
                 fontWeight: FontWeight.w700,
                 color: color,
               ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RecurringSectionHeader extends StatelessWidget {
+  const _RecurringSectionHeader({
+    required this.title,
+    required this.count,
+    required this.color,
+  });
+
+  final String title;
+  final int count;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            title,
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(VaultaRadii.pill),
+          ),
+          child: Text(
+            '$count',
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
+          ),
         ),
       ],
     );

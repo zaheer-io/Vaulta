@@ -105,5 +105,39 @@ void main() {
     expect(skippedOccs[1].status, OccurrenceStatus.skipped);
     expect(skippedOccs.length, 3);
   });
+
+  test('ensureOpenOccurrences restores missing open occurrence after cloud sync',
+      () async {
+    final bank = await walletRepo.createAccount(
+      name: 'Bank',
+      type: AccountType.bank,
+      openingBalanceMinor: 500000,
+    );
+    final rule = await recurringRepo.createRule(
+      name: 'JIO Recharge',
+      type: RecurringRuleType.expectedExpense,
+      amountMinor: 34900,
+      accountId: bank.id,
+      categoryId: 'cat_exp_subscriptions',
+      frequency: RecurrenceFrequency.customDays,
+      intervalValue: 28,
+      startDate: DateTime(2026, 12, 5),
+    );
+
+    // Simulate fresh reinstall + cloud sync where rule exists but occurrences table is empty
+    await db.delete(db.recurringOccurrences).go();
+    expect(await recurringRepo.getOccurrencesForRule(rule.id), isEmpty);
+
+    final created = await recurringRepo.ensureOpenOccurrences();
+    expect(created, 1);
+
+    final restored = await recurringRepo.getOccurrencesForRule(rule.id);
+    expect(restored.length, 1);
+    expect(restored.first.dueDate, DateTime(2026, 12, 5));
+    expect(restored.first.expectedAmountMinor, 34900);
+
+    // Calling again is idempotent
+    expect(await recurringRepo.ensureOpenOccurrences(), 0);
+  });
 }
 

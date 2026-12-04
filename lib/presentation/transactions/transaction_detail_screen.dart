@@ -313,7 +313,13 @@ class TransactionDetailScreen extends ConsumerWidget {
                         FutureBuilder<File?>(
                           future: ref
                               .read(receiptStorageProvider)
-                              .resolveReceiptFile(att.localPath),
+                              .resolveOrDownloadReceiptFile(
+                                att.localPath,
+                                uid: ref
+                                    .read(cloudAuthServiceProvider)
+                                    .currentUser
+                                    ?.uid,
+                              ),
                           builder: (c, fileSnap) {
                             final file = fileSnap.data;
                             if (file == null) {

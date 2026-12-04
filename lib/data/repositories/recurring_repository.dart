@@ -246,6 +246,46 @@ class RecurringRepository {
         );
   }
 
+  /// Ensures every active recurring rule has an open (`upcoming` or `overdue`)
+  /// occurrence row (e.g. after cloud sync / reinstall).
+  Future<int> ensureOpenOccurrences() async {
+    final now = DateTime.now();
+    final activeRules = await (_db.select(_db.recurringRules)
+          ..where((r) => r.status.equals(RecurringStatus.active.name)))
+        .get();
+    if (activeRules.isEmpty) return 0;
+
+    final openOccs = await (_db.select(_db.recurringOccurrences)
+          ..where(
+            (o) => o.status.isIn([
+              OccurrenceStatus.upcoming.name,
+              OccurrenceStatus.overdue.name,
+            ]),
+          ))
+        .get();
+    final rulesWithOpen = {for (final o in openOccs) o.recurringRuleId};
+
+    var created = 0;
+    for (final rule in activeRules) {
+      if (rulesWithOpen.contains(rule.id)) continue;
+      await _db.into(_db.recurringOccurrences).insert(
+            db.RecurringOccurrencesCompanion.insert(
+              id: _uuid.v4(),
+              recurringRuleId: rule.id,
+              dueDate: rule.nextDueDate,
+              expectedAmountMinor: rule.amountMinor,
+              status: Value(
+                RecurrenceEngine.isOverdue(rule.nextDueDate, now)
+                    ? OccurrenceStatus.overdue.name
+                    : OccurrenceStatus.upcoming.name,
+              ),
+            ),
+          );
+      created++;
+    }
+    return created;
+  }
+
   /// Automatically records transactions for active rules with `autoCreateEnabled`
   /// whose open occurrence is due today or overdue.
   Future<int> processDueAutoDebits() async {

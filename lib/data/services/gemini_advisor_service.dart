@@ -796,8 +796,17 @@ class GeminiAdvisorService {
                 'If the user only says hi/hello or makes casual small talk, greet them briefly and ask how you can help — do NOT dump a full financial report unless asked. '
                 'When the user asks about their finances, salary, budgets (including yesterday/last day), bills, or spending at a specific shop/place, '
                 'use ONLY the exact numbers in LIVE USER SNAPSHOT and TARGETED QUERY DATA. '
+                'When the user asks how or where to perform an action in Vaulta, guide them using the exact screen path from APP ROUTES MAP. '
                 '$styleHint '
                 'Format cleanly with **bold headings** and `- ` bullets.\n\n'
+                'APP ROUTES MAP:\n'
+                '- /settings/backup -> "Settings & Privacy > Backup, Restore & Export"\n'
+                '- /settings/alerts -> "Settings & Privacy > Budget Threshold Alerts & Quiet Hours"\n'
+                '- /settings/categories -> "Settings & Privacy > Manage Categories & Labels"\n'
+                '- /budgets/create -> "Budget > Create New Budget"\n'
+                '- /transactions/add -> "Add Transaction (Income / Expense)"\n'
+                '- /wallets -> "Wallets & Accounts"\n'
+                '- /activity/recurring -> "Activity > Salary & Recurring"\n\n'
                 'LIVE USER SNAPSHOT:\n${snapshot.compactPromptContext}$extraContext',
       },
       for (final msg in trimmedHistory)
@@ -894,4 +903,121 @@ class GeminiAdvisorService {
     final totalTokens = (usage?['total_tokens'] as num?)?.toInt();
     return (text, totalTokens);
   }
+
+  /// Extracts merchant name, total amount, and date from a receipt image using
+  /// multimodal Gemini via OpenRouter. Returns `null` if AI is unconfigured or
+  /// extraction fails.
+  Future<ReceiptExtractionResult?> extractReceiptDetails(File imageFile) async {
+    final apiKey = await getApiKey();
+    if (apiKey.isEmpty) return null;
+    if (!await imageFile.exists()) return null;
+
+    final bytes = await imageFile.readAsBytes();
+    final lower = imageFile.path.toLowerCase();
+    final mime = lower.endsWith('.png')
+        ? 'image/png'
+        : (lower.endsWith('.webp') ? 'image/webp' : 'image/jpeg');
+    final dataUrl = 'data:$mime;base64,${base64Encode(bytes)}';
+    final model = await getModel();
+
+    final body = {
+      'model': model,
+      'messages': [
+        {
+          'role': 'user',
+          'content': [
+            {
+              'type': 'text',
+              'text':
+                  'Extract the merchant/store name, total amount (number only), '
+                      'and date (YYYY-MM-DD) from this receipt. '
+                      'Reply ONLY with JSON like '
+                      '{"merchant":"Swiggy","amount":245.50,"date":"2026-12-05"}. '
+                      'Use null for any field not clearly visible.',
+            },
+            {
+              'type': 'image_url',
+              'image_url': {'url': dataUrl},
+            },
+          ],
+        },
+      ],
+      'temperature': 0.1,
+      'max_tokens': 180,
+    };
+
+    final client = HttpClient();
+    try {
+      client.connectionTimeout = const Duration(seconds: 15);
+      final req = await client.postUrl(Uri.parse(_endpoint));
+      req.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $apiKey');
+      req.headers.set('HTTP-Referer', 'https://vaulta.app');
+      req.headers.set('X-Title', 'Vaulta Wallet AI');
+      req.add(utf8.encode(jsonEncode(body)));
+
+      final res = await req.close().timeout(const Duration(seconds: 25));
+      final rawBody = await res.transform(utf8.decoder).join();
+      final (text, _) = parseResponsePayload(rawBody, statusCode: res.statusCode);
+      return parseReceiptExtraction(text);
+    } catch (_) {
+      return null;
+    } finally {
+      client.close(force: false);
+    }
+  }
+
+  /// Parses JSON text returned by receipt OCR into [ReceiptExtractionResult].
+  static ReceiptExtractionResult? parseReceiptExtraction(String text) {
+    var cleaned = text.trim();
+    if (cleaned.startsWith('```')) {
+      cleaned = cleaned
+          .replaceFirst(RegExp(r'^```(?:json)?\s*'), '')
+          .replaceFirst(RegExp(r'\s*```$'), '')
+          .trim();
+    }
+    final start = cleaned.indexOf('{');
+    final end = cleaned.lastIndexOf('}');
+    if (start == -1 || end <= start) return null;
+    try {
+      final map = jsonDecode(cleaned.substring(start, end + 1));
+      if (map is! Map<String, dynamic>) return null;
+      final rawMerchant = map['merchant']?.toString().trim();
+      final merchant =
+          (rawMerchant == null || rawMerchant.isEmpty || rawMerchant == 'null')
+              ? null
+              : rawMerchant;
+      final rawAmount = map['amount'];
+      double? amount;
+      if (rawAmount is num) {
+        amount = rawAmount.toDouble();
+      } else if (rawAmount is String) {
+        amount = double.tryParse(rawAmount.replaceAll(RegExp(r'[^0-9.]'), ''));
+      }
+      final rawDate = map['date']?.toString().trim();
+      final date = (rawDate != null && rawDate.isNotEmpty)
+          ? DateTime.tryParse(rawDate)
+          : null;
+      if (merchant == null && amount == null && date == null) return null;
+      return ReceiptExtractionResult(
+        merchant: merchant,
+        amount: amount,
+        date: date,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+class ReceiptExtractionResult {
+  const ReceiptExtractionResult({
+    this.merchant,
+    this.amount,
+    this.date,
+  });
+
+  final String? merchant;
+  final double? amount;
+  final DateTime? date;
 }

@@ -157,9 +157,61 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
               elevated: true,
               padding: const EdgeInsets.all(20),
               child: slices.isEmpty
-                  ? Text(
-                      'No expenses recorded in this period.',
-                      style: Theme.of(context).textTheme.bodyMedium,
+                  ? Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Column(
+                        children: [
+                          Container(
+                            width: 48,
+                            height: 48,
+                            decoration: BoxDecoration(
+                              color: colors.primaryAccent.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Icon(
+                              Icons.pie_chart_outline_rounded,
+                              size: 26,
+                              color: colors.primaryAccent,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            'No expenses in this period',
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w800),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Log a spend or switch to Yearly view to see category breakdowns.',
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodyMedium
+                                ?.copyWith(color: colors.textSecondary),
+                          ),
+                          const SizedBox(height: 14),
+                          FilledButton(
+                            style: FilledButton.styleFrom(
+                              backgroundColor:
+                                  Theme.of(context).brightness == Brightness.dark
+                                      ? colors.primaryAccent
+                                      : const Color(0xFF111827),
+                              foregroundColor: Colors.white,
+                              shape: RoundedRectangleBorder(
+                                borderRadius:
+                                    BorderRadius.circular(VaultaRadii.pill),
+                              ),
+                            ),
+                            onPressed: () => setState(() {
+                              _range = InsightsRange.year;
+                              _selectedSliceIndex = null;
+                            }),
+                            child: const Text('View This Year'),
+                          ),
+                        ],
+                      ),
                     )
                   : Column(
                       crossAxisAlignment: CrossAxisAlignment.start,

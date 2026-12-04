@@ -233,6 +233,44 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
     );
     final groups = HistoryFilterEngine.groupByDay(filtered);
 
+    final now = DateTime.now();
+    final todayStart = VaultaDateUtils.startOfDay(now);
+    final todayEnd = VaultaDateUtils.endOfDay(now);
+    final monthStart = VaultaDateUtils.startOfMonth(now);
+    final monthEnd = VaultaDateUtils.endOfMonth(now);
+    final activeTxs = allTxs.where((t) => !t.isDeleted).toList();
+    final allCount = activeTxs.length;
+    final expenseCount =
+        activeTxs.where((t) => t.type == TransactionType.expense).length;
+    final incomeCount =
+        activeTxs.where((t) => t.type == TransactionType.income).length;
+    final transferCount =
+        activeTxs.where((t) => t.type == TransactionType.transfer).length;
+    final todayCount = activeTxs
+        .where(
+          (t) =>
+              !t.transactionAt.isBefore(todayStart) &&
+              !t.transactionAt.isAfter(todayEnd),
+        )
+        .length;
+    final monthCount = activeTxs
+        .where(
+          (t) =>
+              !t.transactionAt.isBefore(monthStart) &&
+              !t.transactionAt.isAfter(monthEnd),
+        )
+        .length;
+
+    final isTodaySelected = criteria.startDate != null &&
+        criteria.endDate != null &&
+        VaultaDateUtils.startOfDay(criteria.startDate!) == todayStart &&
+        VaultaDateUtils.startOfDay(criteria.endDate!) == todayStart;
+    final isMonthSelected = criteria.startDate != null &&
+        criteria.startDate!.day == 1 &&
+        criteria.startDate!.month == now.month &&
+        VaultaDateUtils.startOfDay(criteria.startDate!) !=
+            VaultaDateUtils.startOfDay(criteria.endDate ?? now);
+
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 6, 20, 120),
       children: [
@@ -293,10 +331,11 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
           scrollDirection: Axis.horizontal,
           child: Row(
             children: [
-              ChoiceChip(
-                label: const Text('All'),
+              _HistoryFilterPill(
+                label: 'All',
+                count: allCount,
                 selected: criteria.type == null && criteria.startDate == null,
-                onSelected: (_) => ref.read(historyFilterProvider.notifier).update(
+                onTap: () => ref.read(historyFilterProvider.notifier).update(
                       criteria.copyWith(
                         type: () => null,
                         startDate: () => null,
@@ -304,76 +343,74 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
                       ),
                     ),
               ),
-              const SizedBox(width: 6),
-              ChoiceChip(
-                label: const Text('Expense'),
+              const SizedBox(width: 8),
+              _HistoryFilterPill(
+                label: 'Expense',
+                count: expenseCount,
                 selected: criteria.type == TransactionType.expense,
-                onSelected: (sel) =>
-                    ref.read(historyFilterProvider.notifier).update(
-                          criteria.copyWith(
-                            type: () => sel ? TransactionType.expense : null,
-                          ),
-                        ),
-              ),
-              const SizedBox(width: 6),
-              ChoiceChip(
-                label: const Text('Income'),
-                selected: criteria.type == TransactionType.income,
-                onSelected: (sel) =>
-                    ref.read(historyFilterProvider.notifier).update(
-                          criteria.copyWith(
-                            type: () => sel ? TransactionType.income : null,
-                          ),
-                        ),
-              ),
-              const SizedBox(width: 6),
-              ChoiceChip(
-                label: const Text('Transfer'),
-                selected: criteria.type == TransactionType.transfer,
-                onSelected: (sel) =>
-                    ref.read(historyFilterProvider.notifier).update(
-                          criteria.copyWith(
-                            type: () => sel ? TransactionType.transfer : null,
-                          ),
-                        ),
-              ),
-              const SizedBox(width: 6),
-              ChoiceChip(
-                label: const Text('Today'),
-                selected: criteria.startDate != null &&
-                    criteria.endDate != null &&
-                    VaultaDateUtils.startOfDay(criteria.startDate!) ==
-                        VaultaDateUtils.startOfDay(DateTime.now()) &&
-                    VaultaDateUtils.startOfDay(criteria.endDate!) ==
-                        VaultaDateUtils.startOfDay(DateTime.now()),
-                onSelected: (sel) {
-                  final now = DateTime.now();
+                onTap: () {
+                  final sel = criteria.type != TransactionType.expense;
                   ref.read(historyFilterProvider.notifier).update(
                         criteria.copyWith(
-                          startDate: () =>
-                              sel ? VaultaDateUtils.startOfDay(now) : null,
-                          endDate: () =>
-                              sel ? VaultaDateUtils.endOfDay(now) : null,
+                          type: () => sel ? TransactionType.expense : null,
                         ),
                       );
                 },
               ),
-              const SizedBox(width: 6),
-              ChoiceChip(
-                label: const Text('Month'),
-                selected: criteria.startDate != null &&
-                    criteria.startDate!.day == 1 &&
-                    criteria.startDate!.month == DateTime.now().month &&
-                    VaultaDateUtils.startOfDay(criteria.startDate!) !=
-                        VaultaDateUtils.startOfDay(criteria.endDate ?? DateTime.now()),
-                onSelected: (sel) {
-                  final now = DateTime.now();
+              const SizedBox(width: 8),
+              _HistoryFilterPill(
+                label: 'Income',
+                count: incomeCount,
+                selected: criteria.type == TransactionType.income,
+                onTap: () {
+                  final sel = criteria.type != TransactionType.income;
                   ref.read(historyFilterProvider.notifier).update(
                         criteria.copyWith(
-                          startDate: () =>
-                              sel ? VaultaDateUtils.startOfMonth(now) : null,
-                          endDate: () =>
-                              sel ? VaultaDateUtils.endOfMonth(now) : null,
+                          type: () => sel ? TransactionType.income : null,
+                        ),
+                      );
+                },
+              ),
+              const SizedBox(width: 8),
+              _HistoryFilterPill(
+                label: 'Transfer',
+                count: transferCount,
+                selected: criteria.type == TransactionType.transfer,
+                onTap: () {
+                  final sel = criteria.type != TransactionType.transfer;
+                  ref.read(historyFilterProvider.notifier).update(
+                        criteria.copyWith(
+                          type: () => sel ? TransactionType.transfer : null,
+                        ),
+                      );
+                },
+              ),
+              const SizedBox(width: 8),
+              _HistoryFilterPill(
+                label: 'Today',
+                count: todayCount,
+                selected: isTodaySelected,
+                onTap: () {
+                  final sel = !isTodaySelected;
+                  ref.read(historyFilterProvider.notifier).update(
+                        criteria.copyWith(
+                          startDate: () => sel ? todayStart : null,
+                          endDate: () => sel ? todayEnd : null,
+                        ),
+                      );
+                },
+              ),
+              const SizedBox(width: 8),
+              _HistoryFilterPill(
+                label: 'Month',
+                count: monthCount,
+                selected: isMonthSelected,
+                onTap: () {
+                  final sel = !isMonthSelected;
+                  ref.read(historyFilterProvider.notifier).update(
+                        criteria.copyWith(
+                          startDate: () => sel ? monthStart : null,
+                          endDate: () => sel ? monthEnd : null,
                         ),
                       );
                 },
@@ -1601,5 +1638,69 @@ Future<_SheetOption<T>?> _pickOptionSheet<T>({
       );
     },
   );
+}
+
+class _HistoryFilterPill extends StatelessWidget {
+  const _HistoryFilterPill({
+    required this.label,
+    required this.count,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final int count;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.vaultaColors;
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? colors.primaryAccent : colors.glassSurface,
+          borderRadius: BorderRadius.circular(VaultaRadii.pill),
+          border: Border.all(
+            color: selected ? colors.primaryAccent : colors.glassBorder,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: selected ? Colors.white : colors.textPrimary,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: selected
+                    ? Colors.white.withValues(alpha: 0.22)
+                    : colors.glassBorder.withValues(alpha: 0.5),
+                borderRadius: BorderRadius.circular(VaultaRadii.pill),
+              ),
+              child: Text(
+                '$count',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? Colors.white : colors.textSecondary,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 

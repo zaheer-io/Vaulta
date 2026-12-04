@@ -23,6 +23,7 @@ import '../transactions/transaction_detail_screen.dart';
 import '../wallets/add_edit_account_screen.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/money_text.dart';
+import 'dashboard_enhancements.dart';
 
 class DashboardScreen extends ConsumerWidget {
   const DashboardScreen({super.key, this.onNavigateToTab});
@@ -236,7 +237,13 @@ class DashboardScreen extends ConsumerWidget {
                   ),
                 ),
               ],
-              const SizedBox(height: 16),
+              const SizedBox(height: 6),
+              NetWorthSparkline(
+                allTxs: allTxs,
+                currentNetWorthMinor: totalAssets - totalLiabilities,
+                hideBalances: hideBalances,
+              ),
+              const SizedBox(height: 10),
               Row(
                 children: [
                   Expanded(
@@ -267,76 +274,91 @@ class DashboardScreen extends ConsumerWidget {
             ],
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
 
-        // Vaulta AI Assistant Entry Card
-        GlassCard(
-          onTap: () => Navigator.of(context).push(
-            VaultaPageRoute(builder: (_) => const VaultaAiScreen()),
-          ),
-          level: GlassSurfaceLevel.standard,
-          borderRadius: 18,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          child: Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF1E40AF), Color(0xFF2878F0)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
+        // Contextual Smart Insight Pill (only shown when an actionable insight exists)
+        Builder(
+          builder: (context) {
+            String? insightLabel;
+            String? insightPrompt;
+
+            final riskyBudgets = budgetStatuses
+                .where((b) => b.usagePercent >= 80)
+                .toList()
+              ..sort((a, b) => b.usagePercent.compareTo(a.usagePercent));
+            if (riskyBudgets.isNotEmpty) {
+              final b = riskyBudgets.first;
+              insightLabel =
+                  '${b.budget.name} is at ${b.usagePercent.toStringAsFixed(0)}% of limit — Ask AI →';
+              insightPrompt =
+                  'My ${b.budget.name} budget is at ${b.usagePercent.toStringAsFixed(0)}%. Why am I spending so much here and how can I stay within limit?';
+            } else if (topCategories.isNotEmpty &&
+                topCategories.first.percentage >= 30) {
+              final top = topCategories.first;
+              insightLabel =
+                  '${top.name} is ${top.percentage.toStringAsFixed(0)}% of this month\'s spend — Ask AI →';
+              insightPrompt =
+                  '${top.name} is ${top.percentage.toStringAsFixed(0)}% of this month\'s spend. Analyze why and suggest how to optimize it.';
+            } else if (cashflow.totalIncomeMinor > 0 &&
+                cashflow.totalExpenseMinor == 0) {
+              insightLabel =
+                  'Plan how to split this month\'s income — Ask AI →';
+              insightPrompt =
+                  'Create a practical salary allocation plan for my income this month across needs, bills/EMIs, budgets, and savings.';
+            }
+
+            if (insightLabel == null || insightPrompt == null) {
+              return const SizedBox.shrink();
+            }
+
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: GlassCard(
+                onTap: () => Navigator.of(context).push(
+                  VaultaPageRoute(
+                    builder: (_) => VaultaAiScreen(initialPrompt: insightPrompt),
                   ),
                 ),
-                child: const Icon(
-                  Icons.auto_awesome_rounded,
-                  color: Colors.white,
-                  size: 19,
+                level: GlassSurfaceLevel.standard,
+                borderRadius: VaultaRadii.pill,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 9,
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                child: Row(
                   children: [
-                    Text(
-                      'Ask Vaulta AI',
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
-                          ),
+                    Icon(
+                      Icons.auto_awesome_rounded,
+                      size: 16,
+                      color: colors.primaryAccent,
                     ),
-                    Text(
-                      'Salary plan, all budgets, last day & shop totals',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: colors.textSecondary,
-                          ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        insightLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: colors.textPrimary,
+                            ),
+                      ),
                     ),
                   ],
                 ),
               ),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: colors.primaryAccent.withValues(alpha: 0.12),
-                  borderRadius: BorderRadius.circular(VaultaRadii.pill),
-                ),
-                child: Text(
-                  'Chat',
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w700,
-                    color: colors.primaryAccent,
-                  ),
-                ),
-              ),
-            ],
-          ),
+            );
+          },
         ),
-        const SizedBox(height: 12),
+
+        // Today Quick-Log Strip ("Repeat Frequent" 1-tap chips)
+        QuickLogFrequentStrip(
+          allTxs: allTxs,
+          defaultAccount: accountsWithBal
+              .where((e) => !e.account.isArchived)
+              .map((e) => e.account)
+              .firstOrNull,
+        ),
 
         if (!accountsWithBal.any((e) => !e.account.isArchived)) ...[
           GlassCard(
@@ -535,6 +557,9 @@ class DashboardScreen extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 16),
+
+        OwedToMeCard(hideBalances: hideBalances),
+        SavingsGoalsSection(hideBalances: hideBalances),
 
         // Empty State or Income vs Expense Chart
         if (allTxs.isEmpty)

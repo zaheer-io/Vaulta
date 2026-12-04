@@ -108,6 +108,9 @@ void main() {
               (ref) => Stream.value(const <RecurringOccurrenceEntity>[])),
           salarySchedulesStreamProvider.overrideWith(
               (ref) => Stream.value(const <SalaryScheduleEntity>[])),
+          savingsGoalsStreamProvider
+              .overrideWith((ref) => Stream.value(const [])),
+          splitIousStreamProvider.overrideWith((ref) => Stream.value(const [])),
         ],
         child: const VaultaApp(),
       ),
@@ -116,6 +119,7 @@ void main() {
 
     // Dashboard displays Total Balance, Budget Left, Income vs Expense chart, and Recent Transactions
     expect(find.text('Total Balance'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Budget Left'), 100);
     expect(find.text('Budget Left'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('Income vs Expense'), 200);
     expect(find.text('Income vs Expense'), findsOneWidget);
@@ -219,10 +223,9 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
 
-    // Toggle light -> dark theme (light is default)
-    await tester.tap(find.byTooltip('Toggle Light/Dark Theme'));
-    await tester.pumpAndSettle();
-    expect(find.byIcon(Icons.light_mode_rounded), findsOneWidget);
+    // Verify colored AI pill is present in the header
+    expect(find.text('AI'), findsOneWidget);
+    expect(find.byTooltip('Toggle Light/Dark Theme'), findsNothing);
 
     // Open Settings & Privacy
     await tester.tap(find.byTooltip('Settings & Privacy'));
@@ -248,7 +251,7 @@ void main() {
         ),
       ),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('Private & Offline-First'), findsOneWidget);
   });
 }

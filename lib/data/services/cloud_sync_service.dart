@@ -7,9 +7,15 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 
 import '../../domain/entities/saved_location.dart';
+import '../../domain/entities/savings_goal.dart';
+import '../../domain/entities/split_iou.dart';
 import '../../domain/entities/user_profile.dart';
 import '../database/app_database.dart' as db;
+import '../repositories/goals_and_splits_repository.dart';
+import '../repositories/recurring_repository.dart';
 import 'cloud_auth_service.dart';
+import 'receipt_storage_service.dart';
+import 'tigris_storage_service.dart';
 import 'user_profile_service.dart';
 
 class CloudSyncResult {
@@ -27,16 +33,26 @@ class CloudSyncResult {
 /// Bidirectional Last-Write-Wins sync between Vaulta's local SQLite database
 /// and Cloud Firestore under `/users/{uid}/...` for multi-device use.
 class CloudSyncService {
-  CloudSyncService(this._db, this._profileService);
+  CloudSyncService(
+    this._db,
+    this._profileService, {
+    this.receiptStorage,
+    this.tigrisStorage,
+  });
 
   final db.AppDatabase _db;
   final UserProfileService _profileService;
+  final ReceiptStorageService? receiptStorage;
+  final TigrisStorageService? tigrisStorage;
 
   bool _isSyncing = false;
+  bool _syncPending = false;
   DateTime? _lastSyncCompletedAt;
   Timer? _debounceTimer;
   StreamSubscription<void>? _dbSub;
   StreamSubscription<User?>? _authSub;
+  CloudAuthService? _autoSyncAuth;
+  void Function(DateTime syncedAt)? _autoSyncOnSynced;
 
   bool get isAvailable => Firebase.apps.isNotEmpty;
 
@@ -46,6 +62,8 @@ class CloudSyncService {
   }) {
     if (!isAvailable) return;
     stopAutoSync();
+    _autoSyncAuth = authService;
+    _autoSyncOnSynced = onSynced;
 
     _authSub = authService.authStateChanges().listen((user) {
       if (user != null) {
@@ -59,6 +77,7 @@ class CloudSyncService {
         _db.accounts,
         _db.transactions,
         _db.transactionTags,
+        _db.attachments,
         _db.categories,
         _db.tags,
         _db.budgets,
@@ -67,17 +86,20 @@ class CloudSyncService {
         _db.appSettings,
       },
     ).watch().listen((_) {
-      if (_isSyncing) return;
+      if (_isSyncing) {
+        _syncPending = true;
+        return;
+      }
       final lastDone = _lastSyncCompletedAt;
       if (lastDone != null &&
           DateTime.now().difference(lastDone) <
-              const Duration(milliseconds: 800)) {
+              const Duration(milliseconds: 500)) {
         return;
       }
       final user = authService.currentUser;
       if (user == null) return;
       _debounceTimer?.cancel();
-      _debounceTimer = Timer(const Duration(seconds: 2), () {
+      _debounceTimer = Timer(const Duration(milliseconds: 600), () {
         _runAutoSync(user.uid, onSynced);
       });
     });
@@ -102,6 +124,9 @@ class CloudSyncService {
     _dbSub = null;
     _authSub?.cancel();
     _authSub = null;
+    _autoSyncAuth = null;
+    _autoSyncOnSynced = null;
+    _syncPending = false;
   }
 
   DocumentReference<Map<String, dynamic>> _userRoot(String uid) =>
@@ -123,7 +148,7 @@ class CloudSyncService {
     return null;
   }
 
-  Future<Set<String>> _consumeDeletedIds(String settingsKey) async {
+  Future<Set<String>> _peekDeletedIds(String settingsKey) async {
     final row = await (_db.select(_db.appSettings)
           ..where((s) => s.key.equals(settingsKey)))
         .getSingleOrNull();
@@ -135,10 +160,13 @@ class CloudSyncService {
         ids.addAll(decoded.whereType<String>());
       }
     } catch (_) {}
+    return ids;
+  }
+
+  Future<void> _clearDeletedIds(String settingsKey) async {
     await (_db.delete(_db.appSettings)
           ..where((s) => s.key.equals(settingsKey)))
         .go();
-    return ids;
   }
 
   Future<CloudSyncResult> syncAll(String uid) async {
@@ -217,6 +245,7 @@ class CloudSyncService {
         'color': c.color,
         'sortOrder': c.sortOrder,
         'isDefault': c.isDefault,
+        'isArchived': c.isArchived,
       });
       pushed++;
     }
@@ -233,6 +262,7 @@ class CloudSyncService {
                 color: (d['color'] as int?) ?? 0xFF2878F0,
                 sortOrder: Value((d['sortOrder'] as int?) ?? 99),
                 isDefault: Value((d['isDefault'] as bool?) ?? false),
+                isArchived: Value((d['isArchived'] as bool?) ?? false),
               ),
             );
         pulled++;
@@ -243,6 +273,7 @@ class CloudSyncService {
     final localTags = await _db.select(_db.tags).get();
     final tagsRef = root.collection('tags');
     final remoteTagsSnap = await tagsRef.get();
+    final remoteTagsMap = {for (final d in remoteTagsSnap.docs) d.id: d.data()};
     final localTagIds = {for (final t in localTags) t.id};
     for (final t in localTags) {
       await tagsRef.doc(t.id).set({
@@ -253,9 +284,21 @@ class CloudSyncService {
       });
       pushed++;
     }
-    for (final doc in remoteTagsSnap.docs) {
-      final d = doc.data();
-      final id = d['id'] as String? ?? doc.id;
+    final deletedTagIds = await _peekDeletedIds('deleted_tag_ids');
+    for (final delId in deletedTagIds) {
+      if (remoteTagsMap.containsKey(delId)) {
+        await tagsRef.doc(delId).delete();
+        remoteTagsMap.remove(delId);
+        pushed++;
+      }
+    }
+    if (deletedTagIds.isNotEmpty) {
+      await _clearDeletedIds('deleted_tag_ids');
+    }
+    for (final entry in remoteTagsMap.entries) {
+      final d = entry.value;
+      final id = d['id'] as String? ?? entry.key;
+      if (deletedTagIds.contains(id)) continue;
       if (!localTagIds.contains(id)) {
         await _db.into(_db.tags).insertOnConflictUpdate(
               db.TagsCompanion.insert(
@@ -297,19 +340,22 @@ class CloudSyncService {
           'colorValue': a.color,
           'includeInTotal': a.includeInTotal,
           'isArchived': a.isArchived,
-          'createdAt': a.createdAt.toIso8601String(),
+          'createdAt': remote?['createdAt'] ?? a.createdAt.toIso8601String(),
           'updatedAt': a.updatedAt.toIso8601String(),
         });
         pushed++;
       }
     }
-    final deletedAccIds = await _consumeDeletedIds('deleted_account_ids');
+    final deletedAccIds = await _peekDeletedIds('deleted_account_ids');
     for (final delId in deletedAccIds) {
       if (remoteAccountsMap.containsKey(delId)) {
         await accountsRef.doc(delId).delete();
         remoteAccountsMap.remove(delId);
         pushed++;
       }
+    }
+    if (deletedAccIds.isNotEmpty) {
+      await _clearDeletedIds('deleted_account_ids');
     }
 
     for (final entry in remoteAccountsMap.entries) {
@@ -357,6 +403,14 @@ class CloudSyncService {
 
     for (final t in localTxs) {
       final remote = remoteTxsMap[t.id];
+      if (t.deletedAt != null) {
+        if (remote != null) {
+          await txsRef.doc(t.id).delete();
+          remoteTxsMap.remove(t.id);
+          pushed++;
+        }
+        continue;
+      }
       final remoteUpdated =
           remote != null ? _parseNullableDate(remote['updatedAt']) : null;
       if (remoteUpdated == null || t.updatedAt.isAfter(remoteUpdated)) {
@@ -372,11 +426,12 @@ class CloudSyncService {
           'description': t.description,
           'notes': t.notes,
           'location': t.locationText,
+          'paymentMethod': t.paymentMethod,
           'tagIds': txTagMap[t.id] ?? const <String>[],
-          'isDeleted': t.deletedAt != null,
-          'deletedAt': t.deletedAt?.toIso8601String(),
+          'isDeleted': false,
+          'deletedAt': null,
           'transactionAt': t.transactionAt.toIso8601String(),
-          'createdAt': t.createdAt.toIso8601String(),
+          'createdAt': remote?['createdAt'] ?? t.createdAt.toIso8601String(),
           'updatedAt': t.updatedAt.toIso8601String(),
         });
         pushed++;
@@ -401,6 +456,7 @@ class CloudSyncService {
                 description: Value(d['description'] as String?),
                 notes: Value(d['notes'] as String?),
                 locationText: Value(d['location'] as String?),
+                paymentMethod: Value(d['paymentMethod'] as String?),
                 deletedAt: Value(
                   d['deletedAt'] != null
                       ? _parseNullableDate(d['deletedAt'])
@@ -450,7 +506,7 @@ class CloudSyncService {
           'name': b.name,
           'budgetType': b.budgetType,
           'amountMinor': b.amountMinor,
-          'categoryId': b.categoryId,
+          'categoryId': b.categoryId?.isEmpty == true ? null : b.categoryId,
           'startDate': b.startDate.toIso8601String(),
           'endDate': b.endDate?.toIso8601String(),
           'recurrenceRule': b.recurrenceRule,
@@ -458,19 +514,22 @@ class CloudSyncService {
           'rolloverCapMinor': b.rolloverCapMinor,
           'notificationThresholds': b.notificationThresholds,
           'isActive': b.isActive,
-          'createdAt': b.createdAt.toIso8601String(),
+          'createdAt': remote?['createdAt'] ?? b.createdAt.toIso8601String(),
           'updatedAt': b.updatedAt.toIso8601String(),
         });
         pushed++;
       }
     }
-    final deletedBudgetIds = await _consumeDeletedIds('deleted_budget_ids');
+    final deletedBudgetIds = await _peekDeletedIds('deleted_budget_ids');
     for (final delId in deletedBudgetIds) {
       if (remoteBudgetsMap.containsKey(delId)) {
         await budgetsRef.doc(delId).delete();
         remoteBudgetsMap.remove(delId);
         pushed++;
       }
+    }
+    if (deletedBudgetIds.isNotEmpty) {
+      await _clearDeletedIds('deleted_budget_ids');
     }
 
     for (final entry in remoteBudgetsMap.entries) {
@@ -538,19 +597,22 @@ class CloudSyncService {
           'endDate': r.endDate?.toIso8601String(),
           'autoCreateEnabled': r.autoCreateEnabled,
           'status': r.status,
-          'createdAt': r.createdAt.toIso8601String(),
+          'createdAt': remote?['createdAt'] ?? r.createdAt.toIso8601String(),
           'updatedAt': r.updatedAt.toIso8601String(),
         });
         pushed++;
       }
     }
-    final deletedRuleIds = await _consumeDeletedIds('deleted_rule_ids');
+    final deletedRuleIds = await _peekDeletedIds('deleted_rule_ids');
     for (final delId in deletedRuleIds) {
       if (remoteRulesMap.containsKey(delId)) {
         await rulesRef.doc(delId).delete();
         remoteRulesMap.remove(delId);
         pushed++;
       }
+    }
+    if (deletedRuleIds.isNotEmpty) {
+      await _clearDeletedIds('deleted_rule_ids');
     }
 
     for (final entry in remoteRulesMap.entries) {
@@ -584,6 +646,10 @@ class CloudSyncService {
       }
     }
 
+    // Ensure every pulled active recurring rule has an open occurrence so
+    // Skip / Mark Paid / Mark Received / Due (7d) work immediately after reinstall.
+    await RecurringRepository(_db).ensureOpenOccurrences();
+
     // 8. Salary Schedules
     final localSalaries = await _db.select(_db.salarySchedules).get();
     final salariesRef = root.collection('salary_schedules');
@@ -608,19 +674,22 @@ class CloudSyncService {
           'nextDueDate': s.nextDueDate.toIso8601String(),
           'reminderConfiguration': s.reminderConfiguration,
           'status': s.status,
-          'createdAt': s.createdAt.toIso8601String(),
+          'createdAt': remote?['createdAt'] ?? s.createdAt.toIso8601String(),
           'updatedAt': s.updatedAt.toIso8601String(),
         });
         pushed++;
       }
     }
-    final deletedSalaryIds = await _consumeDeletedIds('deleted_salary_ids');
+    final deletedSalaryIds = await _peekDeletedIds('deleted_salary_ids');
     for (final delId in deletedSalaryIds) {
       if (remoteSalariesMap.containsKey(delId)) {
         await salariesRef.doc(delId).delete();
         remoteSalariesMap.remove(delId);
         pushed++;
       }
+    }
+    if (deletedSalaryIds.isNotEmpty) {
+      await _clearDeletedIds('deleted_salary_ids');
     }
 
     for (final entry in remoteSalariesMap.entries) {
@@ -673,13 +742,16 @@ class CloudSyncService {
     final localLocMap = {for (final l in localLocations) l.id: l};
     final remoteLocMap = {for (final d in remoteLocsSnap.docs) d.id: d.data()};
 
-    final deletedLocIds = await _consumeDeletedIds('deleted_location_ids');
+    final deletedLocIds = await _peekDeletedIds('deleted_location_ids');
     for (final delId in deletedLocIds) {
       if (remoteLocMap.containsKey(delId)) {
         await locsRef.doc(delId).delete();
         remoteLocMap.remove(delId);
         pushed++;
       }
+    }
+    if (deletedLocIds.isNotEmpty) {
+      await _clearDeletedIds('deleted_location_ids');
     }
 
     for (final l in localLocations) {
@@ -741,6 +813,236 @@ class CloudSyncService {
           );
     }
 
+    // 10. Attachments (metadata in Firestore, binary files in Tigris S3)
+    const deletedAttKey = 'deleted_attachment_items';
+    final deletedAttRow = await (_db.select(_db.appSettings)
+          ..where((s) => s.key.equals(deletedAttKey)))
+        .getSingleOrNull();
+    final deletedAttItems = <Map<String, String>>[];
+    if (deletedAttRow != null && deletedAttRow.value.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(deletedAttRow.value);
+        if (decoded is List) {
+          for (final item in decoded) {
+            if (item is Map && item['id'] != null) {
+              deletedAttItems.add({
+                'id': item['id'].toString(),
+                'localPath': (item['localPath'] ?? '').toString(),
+              });
+            }
+          }
+        }
+      } catch (_) {}
+    }
+
+    final localAttachments = await _db.select(_db.attachments).get();
+    final attsRef = root.collection('attachments');
+    final remoteAttsSnap = await attsRef.get();
+    final remoteAttMap = {
+      for (final d in remoteAttsSnap.docs) d.id: d.data(),
+    };
+    final localAttIds = {for (final a in localAttachments) a.id};
+
+    if (deletedAttItems.isNotEmpty) {
+      for (final item in deletedAttItems) {
+        final delId = item['id']!;
+        final delPath = item['localPath'] ?? '';
+        if (remoteAttMap.containsKey(delId)) {
+          await attsRef.doc(delId).delete();
+          remoteAttMap.remove(delId);
+          pushed++;
+        }
+        if (delPath.isNotEmpty &&
+            tigrisStorage != null &&
+            tigrisStorage!.isConfigured) {
+          try {
+            final key = TigrisStorageService.buildReceiptKey(uid, delPath);
+            await tigrisStorage!.deleteFile(objectKey: key);
+          } catch (_) {
+            // Best-effort remote object cleanup.
+          }
+        }
+      }
+      await _clearDeletedIds(deletedAttKey);
+    }
+
+    for (final att in localAttachments) {
+      if (!remoteAttMap.containsKey(att.id)) {
+        final remoteKey =
+            TigrisStorageService.buildReceiptKey(uid, att.localPath);
+        if (receiptStorage != null &&
+            tigrisStorage != null &&
+            tigrisStorage!.isConfigured) {
+          final file =
+              await receiptStorage!.resolveReceiptFile(att.localPath);
+          if (file != null) {
+            await tigrisStorage!.uploadFile(
+              objectKey: remoteKey,
+              file: file,
+              contentType: att.mimeType,
+            );
+          }
+        }
+        await attsRef.doc(att.id).set({
+          'id': att.id,
+          'transactionId': att.transactionId,
+          'localPath': att.localPath,
+          'remoteKey': remoteKey,
+          'mimeType': att.mimeType,
+          'fileSize': att.fileSize,
+          'createdAt': att.createdAt.toIso8601String(),
+        });
+        pushed++;
+      }
+    }
+
+    final currentTxIds = {
+      for (final t in await _db.select(_db.transactions).get()) t.id,
+    };
+    for (final entry in remoteAttMap.entries) {
+      final d = entry.value;
+      final id = d['id'] as String? ?? entry.key;
+      final txId = d['transactionId'] as String?;
+      final localPath = d['localPath'] as String?;
+      if (txId == null ||
+          localPath == null ||
+          !currentTxIds.contains(txId)) {
+        continue;
+      }
+      if (!localAttIds.contains(id)) {
+        await _db.into(_db.attachments).insertOnConflictUpdate(
+              db.AttachmentsCompanion.insert(
+                id: id,
+                transactionId: txId,
+                localPath: localPath,
+                mimeType: d['mimeType'] as String? ?? 'image/jpeg',
+                fileSize: (d['fileSize'] as int?) ?? 0,
+                createdAt: _parseDate(d['createdAt']),
+              ),
+            );
+        if (receiptStorage != null) {
+          await receiptStorage!.resolveOrDownloadReceiptFile(
+            localPath,
+            uid: uid,
+          );
+        }
+        pulled++;
+      }
+    }
+
+    // 11. Savings Goals (appSettings <-> /users/{uid}/savings_goals)
+    final goalsRepo = GoalsAndSplitsRepository(_db);
+    final localGoals = await goalsRepo.getGoals();
+    final deletedGoalIds =
+        await _peekDeletedIds(GoalsAndSplitsRepository.deletedGoalsKey);
+    final goalsRef = root.collection('savings_goals');
+    final remoteGoalsSnap = await goalsRef.get();
+    final remoteGoalsMap = {
+      for (final d in remoteGoalsSnap.docs) d.id: d.data(),
+    };
+    if (deletedGoalIds.isNotEmpty) {
+      for (final delId in deletedGoalIds) {
+        if (remoteGoalsMap.containsKey(delId)) {
+          await goalsRef.doc(delId).delete();
+          remoteGoalsMap.remove(delId);
+          pushed++;
+        }
+      }
+      await _clearDeletedIds(GoalsAndSplitsRepository.deletedGoalsKey);
+    }
+    final localGoalsMap = {for (final g in localGoals) g.id: g};
+    for (final g in localGoals) {
+      final remote = remoteGoalsMap[g.id];
+      final remoteUpdated =
+          remote != null ? _parseNullableDate(remote['updatedAt']) : null;
+      if (remoteUpdated == null || g.updatedAt.isAfter(remoteUpdated)) {
+        await goalsRef.doc(g.id).set(g.toJson());
+        pushed++;
+      }
+    }
+    var goalsChanged = false;
+    final mergedGoalsMap = {for (final g in localGoals) g.id: g};
+    for (final entry in remoteGoalsMap.entries) {
+      final d = entry.value;
+      final id = d['id'] as String? ?? entry.key;
+      if (deletedGoalIds.contains(id)) continue;
+      final remoteUpdated = _parseNullableDate(d['updatedAt']);
+      final local = localGoalsMap[id];
+      if (local == null ||
+          (remoteUpdated != null && remoteUpdated.isAfter(local.updatedAt))) {
+        mergedGoalsMap[id] = SavingsGoal.fromJson({...d, 'id': id});
+        goalsChanged = true;
+        pulled++;
+      }
+    }
+    if (goalsChanged) {
+      await _db.into(_db.appSettings).insertOnConflictUpdate(
+            db.AppSettingsCompanion.insert(
+              key: GoalsAndSplitsRepository.goalsKey,
+              value: jsonEncode(
+                mergedGoalsMap.values.map((e) => e.toJson()).toList(),
+              ),
+              updatedAt: DateTime.now(),
+            ),
+          );
+    }
+
+    // 12. Split IOUs (appSettings <-> /users/{uid}/split_ious)
+    final localIous = await goalsRepo.getSplitIous();
+    final deletedIouIds =
+        await _peekDeletedIds(GoalsAndSplitsRepository.deletedIousKey);
+    final iousRef = root.collection('split_ious');
+    final remoteIousSnap = await iousRef.get();
+    final remoteIousMap = {
+      for (final d in remoteIousSnap.docs) d.id: d.data(),
+    };
+    if (deletedIouIds.isNotEmpty) {
+      for (final delId in deletedIouIds) {
+        if (remoteIousMap.containsKey(delId)) {
+          await iousRef.doc(delId).delete();
+          remoteIousMap.remove(delId);
+          pushed++;
+        }
+      }
+      await _clearDeletedIds(GoalsAndSplitsRepository.deletedIousKey);
+    }
+    final localIousMap = {for (final e in localIous) e.id: e};
+    for (final iou in localIous) {
+      final remote = remoteIousMap[iou.id];
+      final remoteUpdated =
+          remote != null ? _parseNullableDate(remote['updatedAt']) : null;
+      if (remoteUpdated == null || iou.updatedAt.isAfter(remoteUpdated)) {
+        await iousRef.doc(iou.id).set(iou.toJson());
+        pushed++;
+      }
+    }
+    var iousChanged = false;
+    final mergedIousMap = {for (final e in localIous) e.id: e};
+    for (final entry in remoteIousMap.entries) {
+      final d = entry.value;
+      final id = d['id'] as String? ?? entry.key;
+      if (deletedIouIds.contains(id)) continue;
+      final remoteUpdated = _parseNullableDate(d['updatedAt']);
+      final local = localIousMap[id];
+      if (local == null ||
+          (remoteUpdated != null && remoteUpdated.isAfter(local.updatedAt))) {
+        mergedIousMap[id] = SplitIou.fromJson({...d, 'id': id});
+        iousChanged = true;
+        pulled++;
+      }
+    }
+    if (iousChanged) {
+      await _db.into(_db.appSettings).insertOnConflictUpdate(
+            db.AppSettingsCompanion.insert(
+              key: GoalsAndSplitsRepository.iousKey,
+              value: jsonEncode(
+                mergedIousMap.values.map((e) => e.toJson()).toList(),
+              ),
+              updatedAt: DateTime.now(),
+            ),
+          );
+    }
+
       return CloudSyncResult(
         pushedCount: pushed,
         pulledCount: pulled,
@@ -749,6 +1051,16 @@ class CloudSyncService {
     } finally {
       _lastSyncCompletedAt = DateTime.now();
       _isSyncing = false;
+      if (_syncPending) {
+        _syncPending = false;
+        final pendingUser = _autoSyncAuth?.currentUser;
+        if (pendingUser != null) {
+          _debounceTimer?.cancel();
+          _debounceTimer = Timer(const Duration(milliseconds: 300), () {
+            _runAutoSync(pendingUser.uid, _autoSyncOnSynced);
+          });
+        }
+      }
     }
   }
 }

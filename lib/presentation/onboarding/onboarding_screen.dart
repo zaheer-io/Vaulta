@@ -4,23 +4,20 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/providers/app_providers.dart';
 import '../../core/router/vaulta_page_route.dart';
-import '../../core/theme/vaulta_theme.dart';
-import '../../core/theme/vaulta_tokens.dart';
 import '../../domain/entities/user_profile.dart';
 import '../auth/cloud_auth_screen.dart';
-import '../widgets/glass_card.dart';
 import '../widgets/vaulta_logo.dart';
 
-class _OnboardingAvatarOption {
-  const _OnboardingAvatarOption({
-    required this.icon,
+class _FocusOption {
+  const _FocusOption({
     required this.label,
-    required this.color,
+    required this.icon,
+    required this.avatarColor,
   });
 
-  final IconData icon;
   final String label;
-  final int color;
+  final IconData icon;
+  final int avatarColor;
 }
 
 class OnboardingScreen extends ConsumerStatefulWidget {
@@ -30,86 +27,47 @@ class OnboardingScreen extends ConsumerStatefulWidget {
   ConsumerState<OnboardingScreen> createState() => _OnboardingScreenState();
 }
 
-class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
-    with SingleTickerProviderStateMixin {
+class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   final _userNameController = TextEditingController();
-  late final AnimationController _entranceCtrl;
 
   int _avatarIndex = 0;
   String _selectedTagline = 'Personal Finance';
   bool _saving = false;
 
-  static const List<_OnboardingAvatarOption> _builtInAvatars = [
-    _OnboardingAvatarOption(
-      icon: Icons.person_rounded,
-      label: 'Classic',
-      color: 0xFF2878F0,
-    ),
-    _OnboardingAvatarOption(
-      icon: Icons.face_rounded,
-      label: 'Smile',
-      color: 0xFF0EA5E9,
-    ),
-    _OnboardingAvatarOption(
-      icon: Icons.account_balance_wallet_rounded,
-      label: 'Wallet',
-      color: 0xFF21C997,
-    ),
-    _OnboardingAvatarOption(
-      icon: Icons.savings_rounded,
-      label: 'Saver',
-      color: 0xFF7957F5,
-    ),
-    _OnboardingAvatarOption(
-      icon: Icons.trending_up_rounded,
-      label: 'Growth',
-      color: 0xFF10B981,
-    ),
-    _OnboardingAvatarOption(
-      icon: Icons.workspace_premium_rounded,
-      label: 'Pro',
-      color: 0xFFF59E0B,
-    ),
-    _OnboardingAvatarOption(
-      icon: Icons.bolt_rounded,
-      label: 'Spark',
-      color: 0xFFF04475,
-    ),
-    _OnboardingAvatarOption(
-      icon: Icons.shield_rounded,
-      label: 'Vault',
-      color: 0xFF6366F1,
-    ),
+  static const List<IconData> _avatarIcons = [
+    Icons.person_outline_rounded,
+    Icons.face_outlined,
+    Icons.account_balance_wallet_outlined,
+    Icons.savings_outlined,
   ];
 
-  static const _taglines = [
-    'Personal Finance',
-    'Smart Saver',
-    'Freelancer',
-    'Family Budget',
+  static const List<_FocusOption> _focusOptions = [
+    _FocusOption(
+      label: 'Personal Finance',
+      icon: Icons.account_balance_wallet_outlined,
+      avatarColor: 0xFF111827,
+    ),
+    _FocusOption(
+      label: 'Smart Saver',
+      icon: Icons.savings_outlined,
+      avatarColor: 0xFF059669,
+    ),
+    _FocusOption(
+      label: 'Freelancer',
+      icon: Icons.work_outline_rounded,
+      avatarColor: 0xFF2563EB,
+    ),
+    _FocusOption(
+      label: 'Family Budget',
+      icon: Icons.people_outline_rounded,
+      avatarColor: 0xFF7C3AED,
+    ),
   ];
-
-  @override
-  void initState() {
-    super.initState();
-    _entranceCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 560),
-    )..forward();
-  }
 
   @override
   void dispose() {
-    _entranceCtrl.dispose();
     _userNameController.dispose();
     super.dispose();
-  }
-
-  Animation<double> _stagger(double begin, double end) {
-    return CurvedAnimation(
-      parent: _entranceCtrl,
-      curve: Interval(begin, end, curve: Curves.easeOutCubic),
-    );
   }
 
   Future<void> _completeSetup() async {
@@ -118,12 +76,15 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
       final displayName = _userNameController.text.trim().isEmpty
           ? 'Vaulta User'
           : _userNameController.text.trim();
-      final selectedAvatar = _builtInAvatars[_avatarIndex];
+      final focus = _focusOptions.firstWhere(
+        (f) => f.label == _selectedTagline,
+        orElse: () => _focusOptions.first,
+      );
       await ref.read(userProfileProvider.notifier).updateProfile(
             UserProfile(
               displayName: displayName,
               tagline: _selectedTagline,
-              avatarColor: selectedAvatar.color,
+              avatarColor: focus.avatarColor,
               avatarIconIndex: _avatarIndex,
             ),
           );
@@ -136,457 +97,389 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen>
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.vaultaColors;
     final themeMode = ref.watch(themeModeProvider);
-    final disableAnimations =
-        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final selectedAvatar = _builtInAvatars[_avatarIndex];
-    final avatarColor = Color(selectedAvatar.color);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return VaultaBackdrop(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        body: SafeArea(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                // 1. Top Brand Bar
-                _StaggeredEntrance(
-                  animation: _stagger(0.0, 0.45),
-                  disableAnimations: disableAnimations,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          const VaultaLogo(size: 44),
-                          const SizedBox(width: 12),
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Vaulta',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleLarge
-                                    ?.copyWith(fontWeight: FontWeight.w800),
+    // Flat editorial Copilot Money / Wise palette
+    final bgColor = isDark ? const Color(0xFF0B0F17) : const Color(0xFFF9F8F6);
+    final cardColor = isDark ? const Color(0xFF131A26) : const Color(0xFFFFFFFF);
+    final inkColor = isDark ? const Color(0xFFF9FAFB) : const Color(0xFF111827);
+    final mutedColor =
+        isDark ? const Color(0xFF9CA3AF) : const Color(0xFF6B7280);
+    final borderColor =
+        isDark ? const Color(0xFF232B3A) : const Color(0xFFE5E7EB);
+    final selectedBg = isDark ? const Color(0xFFF9FAFB) : const Color(0xFF111827);
+    final selectedFg = isDark ? const Color(0xFF111827) : const Color(0xFFFFFFFF);
+
+    return Scaffold(
+      backgroundColor: bgColor,
+      body: SafeArea(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            return SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: constraints.maxHeight - 32,
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Top Section: Header + Editorial Hero + Live Preview Card
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Row(
+                              children: [
+                                const VaultaLogo(size: 30),
+                                const SizedBox(width: 10),
+                                Text(
+                                  'Vaulta',
+                                  style: TextStyle(
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.4,
+                                    color: inkColor,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            GestureDetector(
+                              onTap: () =>
+                                  ref.read(themeModeProvider.notifier).toggle(),
+                              child: Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: cardColor,
+                                  border: Border.all(color: borderColor),
+                                ),
+                                child: Icon(
+                                  themeMode == ThemeMode.dark
+                                      ? Icons.light_mode_outlined
+                                      : Icons.dark_mode_outlined,
+                                  size: 18,
+                                  color: inkColor,
+                                ),
                               ),
-                              Text(
-                                'Private & Offline-First',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: colors.textSecondary,
-                                  fontWeight: FontWeight.w500,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 24),
+                        Text(
+                          'Your money,\nprivately organized.',
+                          style: TextStyle(
+                            fontSize: 30,
+                            fontWeight: FontWeight.w800,
+                            height: 1.12,
+                            letterSpacing: -0.8,
+                            color: inkColor,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+
+                        // Flat 1px-bordered Personal Wallet Preview Card
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 14,
+                          ),
+                          decoration: BoxDecoration(
+                            color: cardColor,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: borderColor),
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 38,
+                                height: 38,
+                                decoration: BoxDecoration(
+                                  color: bgColor,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(color: borderColor),
+                                ),
+                                child: Icon(
+                                  Icons.account_balance_wallet_outlined,
+                                  size: 18,
+                                  color: inkColor,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Personal Wallet',
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
+                                        color: inkColor,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 1),
+                                    Text(
+                                      'Private & Offline-First',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: mutedColor,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? const Color(0xFF064E3B)
+                                      : const Color(0xFFECFDF5),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  'Stored Locally',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: isDark
+                                        ? const Color(0xFF34D399)
+                                        : const Color(0xFF059669),
+                                  ),
                                 ),
                               ),
                             ],
                           ),
-                        ],
-                      ),
-                      IconButton(
-                        tooltip: 'Toggle theme',
-                        onPressed: () {
-                          ref.read(themeModeProvider.notifier).toggle();
-                        },
-                        icon: Icon(
-                          themeMode == ThemeMode.dark
-                              ? Icons.light_mode_rounded
-                              : Icons.dark_mode_rounded,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 22),
-
-                // 2. Hero Welcome Section
-                _StaggeredEntrance(
-                  animation: _stagger(0.08, 0.55),
-                  disableAnimations: disableAnimations,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Your money,\nprivately organized.',
-                        style: Theme.of(context)
-                            .textTheme
-                            .headlineMedium
-                            ?.copyWith(
-                              fontWeight: FontWeight.w800,
-                              height: 1.15,
-                              letterSpacing: -0.5,
-                            ),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        'Track expenses, set daily or monthly budgets, and sync across devices only when you choose.',
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: colors.textSecondary,
-                          height: 1.45,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 18),
-
-                // 3. Key Highlights Card
-                _StaggeredEntrance(
-                  animation: _stagger(0.16, 0.65),
-                  disableAnimations: disableAnimations,
-                  child: GlassCard(
-                    level: GlassSurfaceLevel.standard,
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      children: [
-                        _FeatureRow(
-                          icon: Icons.lock_outline_rounded,
-                          color: colors.primaryAccent,
-                          title: 'On-Device Privacy',
-                          subtitle: 'All financial records stay encrypted locally.',
-                        ),
-                        const SizedBox(height: 12),
-                        _FeatureRow(
-                          icon: Icons.bolt_rounded,
-                          color: colors.income,
-                          title: 'Smart Daily & Monthly Budgets',
-                          subtitle: 'Stay on track with instant safe-to-spend alerts.',
-                        ),
-                        const SizedBox(height: 12),
-                        _FeatureRow(
-                          icon: Icons.cloud_sync_outlined,
-                          color: colors.brandViolet,
-                          title: 'Optional Multi-Device Sync',
-                          subtitle: 'Sign in anytime to back up or restore your data.',
                         ),
                       ],
                     ),
-                  ),
-                ),
-                const SizedBox(height: 16),
 
-                // 4. Quick Profile Card
-                _StaggeredEntrance(
-                  animation: _stagger(0.24, 0.78),
-                  disableAnimations: disableAnimations,
-                  child: GlassCard(
-                    level: GlassSurfaceLevel.standard,
-                    padding: const EdgeInsets.all(18),
-                    child: Column(
+                    const SizedBox(height: 18),
+
+                    // Middle Section: 52px Avatar + Name Input + 2x2 Focus Grid
+                    Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
                           children: [
-                            AnimatedContainer(
-                              duration: disableAnimations
-                                  ? Duration.zero
-                                  : const Duration(milliseconds: 220),
-                              width: 48,
-                              height: 48,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: avatarColor.withValues(alpha: 0.16),
-                                border: Border.all(
-                                  color: avatarColor.withValues(alpha: 0.45),
-                                  width: 1.5,
+                            GestureDetector(
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                setState(() {
+                                  _avatarIndex =
+                                      (_avatarIndex + 1) % _avatarIcons.length;
+                                });
+                              },
+                              child: Container(
+                                width: 52,
+                                height: 52,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: cardColor,
+                                  border: Border.all(color: borderColor),
                                 ),
-                              ),
-                              child: Icon(
-                                selectedAvatar.icon,
-                                color: avatarColor,
-                                size: 24,
+                                child: Icon(
+                                  _avatarIcons[_avatarIndex],
+                                  size: 24,
+                                  color: inkColor,
+                                ),
                               ),
                             ),
                             const SizedBox(width: 12),
                             Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Personalize Profile',
-                                    style:
-                                        Theme.of(context).textTheme.titleMedium,
+                              child: TextField(
+                                controller: _userNameController,
+                                textCapitalization: TextCapitalization.words,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: inkColor,
+                                ),
+                                decoration: InputDecoration(
+                                  hintText: 'Your name (optional)',
+                                  hintStyle: TextStyle(
+                                    color: mutedColor,
+                                    fontWeight: FontWeight.w500,
                                   ),
-                                  Text(
-                                    'Optional — change anytime in Settings',
+                                  filled: true,
+                                  fillColor: cardColor,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 15,
+                                  ),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    borderSide: BorderSide(color: borderColor),
+                                  ),
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    borderSide: BorderSide(color: borderColor),
+                                  ),
+                                  focusedBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(14),
+                                    borderSide: BorderSide(
+                                      color: inkColor,
+                                      width: 1.3,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 18),
+                        Text(
+                          'Choose your focus',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: mutedColor,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        GridView.builder(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          itemCount: _focusOptions.length,
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            mainAxisSpacing: 10,
+                            crossAxisSpacing: 10,
+                            childAspectRatio: 1.75,
+                          ),
+                          itemBuilder: (context, index) {
+                            final item = _focusOptions[index];
+                            final selected = _selectedTagline == item.label;
+                            return GestureDetector(
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                setState(() => _selectedTagline = item.label);
+                              },
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 160),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 12,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: selected ? selectedBg : cardColor,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(
+                                    color: selected ? selectedBg : borderColor,
+                                  ),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Icon(
+                                      item.icon,
+                                      size: 20,
+                                      color: selected ? selectedFg : inkColor,
+                                    ),
+                                    Text(
+                                      item.label,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: selected ? selectedFg : inkColor,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+
+                    const SizedBox(height: 20),
+
+                    // Bottom Thumb Zone: Solid Obsidian Pill CTA + Centered Restore Link
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(
+                          height: 54,
+                          child: FilledButton(
+                            onPressed: _saving ? null : _completeSetup,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: selectedBg,
+                              foregroundColor: selectedFg,
+                              elevation: 0,
+                              shape: const StadiumBorder(),
+                            ),
+                            child: Text(
+                              _saving ? 'Setting up...' : 'Start Using Vaulta',
+                              style: const TextStyle(
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Center(
+                          child: TextButton(
+                            onPressed: _saving
+                                ? null
+                                : () => Navigator.of(context).push(
+                                      VaultaPageRoute(
+                                        builder: (_) => const CloudAuthScreen(),
+                                      ),
+                                    ),
+                            style: TextButton.styleFrom(
+                              foregroundColor: mutedColor,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
+                              ),
+                            ),
+                            child: RichText(
+                              textAlign: TextAlign.center,
+                              text: TextSpan(
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: mutedColor,
+                                ),
+                                children: [
+                                  const TextSpan(
+                                    text: 'Already have a backup? ',
+                                  ),
+                                  TextSpan(
+                                    text: 'Restore or Sign In',
                                     style: TextStyle(
-                                      fontSize: 12,
-                                      color: colors.textSecondary,
+                                      color: inkColor,
+                                      fontWeight: FontWeight.w700,
                                     ),
                                   ),
                                 ],
                               ),
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        SizedBox(
-                          height: 44,
-                          child: ListView.separated(
-                            scrollDirection: Axis.horizontal,
-                            itemCount: _builtInAvatars.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(width: 8),
-                            itemBuilder: (_, idx) {
-                              final option = _builtInAvatars[idx];
-                              final selected = _avatarIndex == idx;
-                              final c = Color(option.color);
-                              return GestureDetector(
-                                onTap: () {
-                                  if (ref.read(hapticFeedbackProvider)) {
-                                    HapticFeedback.selectionClick();
-                                  }
-                                  setState(() => _avatarIndex = idx);
-                                },
-                                child: AnimatedContainer(
-                                  duration: disableAnimations
-                                      ? Duration.zero
-                                      : const Duration(milliseconds: 180),
-                                  width: 42,
-                                  height: 42,
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    color: selected
-                                        ? c.withValues(alpha: 0.22)
-                                        : colors.glassSurface,
-                                    border: Border.all(
-                                      color: selected ? c : colors.glassBorder,
-                                      width: selected ? 2 : 1,
-                                    ),
-                                  ),
-                                  child: Icon(
-                                    option.icon,
-                                    size: 20,
-                                    color: selected ? c : colors.textSecondary,
-                                  ),
-                                ),
-                              );
-                            },
                           ),
-                        ),
-                        const SizedBox(height: 14),
-                        TextField(
-                          controller: _userNameController,
-                          textCapitalization: TextCapitalization.words,
-                          decoration: const InputDecoration(
-                            labelText: 'Your Name (optional)',
-                            hintText: 'e.g. Zaheer',
-                            prefixIcon: Icon(Icons.person_outline_rounded),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
-                          children: _taglines.map((tag) {
-                            final selected = _selectedTagline == tag;
-                            return ChoiceChip(
-                              label: Text(tag),
-                              selected: selected,
-                              onSelected: (_) =>
-                                  setState(() => _selectedTagline = tag),
-                            );
-                          }).toList(),
                         ),
                       ],
                     ),
-                  ),
-                ),
-                const SizedBox(height: 20),
-
-                // 5. Primary CTA
-                _StaggeredEntrance(
-                  animation: _stagger(0.36, 0.92),
-                  disableAnimations: disableAnimations,
-                  child: AnimatedContainer(
-                    duration: disableAnimations
-                        ? Duration.zero
-                        : const Duration(milliseconds: 260),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(VaultaRadii.pill),
-                      color: avatarColor,
-                      boxShadow: [
-                        BoxShadow(
-                          color: avatarColor.withValues(alpha: 0.28),
-                          blurRadius: 14,
-                          offset: const Offset(0, 5),
-                        ),
-                      ],
-                    ),
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: Colors.transparent,
-                        shadowColor: Colors.transparent,
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        shape: RoundedRectangleBorder(
-                          borderRadius:
-                              BorderRadius.circular(VaultaRadii.pill),
-                        ),
-                      ),
-                      onPressed: _saving ? null : _completeSetup,
-                      child: Text(
-                        _saving ? 'Setting up...' : 'Start Using Vaulta',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-
-                // 6. Optional Account Sign-In & Restore Card
-                _StaggeredEntrance(
-                  animation: _stagger(0.45, 1.0),
-                  disableAnimations: disableAnimations,
-                  child: GlassCard(
-                    level: GlassSurfaceLevel.standard,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 14,
-                    ),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 40,
-                          height: 40,
-                          decoration: BoxDecoration(
-                            color: colors.primaryAccent.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Icon(
-                            Icons.cloud_download_outlined,
-                            color: colors.primaryAccent,
-                            size: 20,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Cloud Account (Optional)',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                  fontSize: 13.5,
-                                ),
-                              ),
-                              Text(
-                                'Sign in to restore your wallets & history',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: colors.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        OutlinedButton(
-                          onPressed: _saving
-                              ? null
-                              : () => Navigator.of(context).push(
-                                    VaultaPageRoute(
-                                      builder: (_) => const CloudAuthScreen(),
-                                    ),
-                                  ),
-                          child: const Text('Sign In'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _FeatureRow extends StatelessWidget {
-  const _FeatureRow({
-    required this.icon,
-    required this.color,
-    required this.title,
-    required this.subtitle,
-  });
-
-  final IconData icon;
-  final Color color;
-  final String title;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.vaultaColors;
-    return Row(
-      children: [
-        Container(
-          width: 38,
-          height: 38,
-          decoration: BoxDecoration(
-            color: color.withValues(alpha: 0.14),
-            borderRadius: BorderRadius.circular(11),
-          ),
-          child: Icon(icon, color: color, size: 20),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: const TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 13.5,
+                  ],
                 ),
               ),
-              Text(
-                subtitle,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: colors.textSecondary,
-                ),
-              ),
-            ],
-          ),
+            );
+          },
         ),
-      ],
-    );
-  }
-}
-
-class _StaggeredEntrance extends StatelessWidget {
-  const _StaggeredEntrance({
-    required this.animation,
-    required this.disableAnimations,
-    required this.child,
-  });
-
-  final Animation<double> animation;
-  final bool disableAnimations;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    if (disableAnimations) return child;
-    return FadeTransition(
-      opacity: animation,
-      child: SlideTransition(
-        position: Tween<Offset>(
-          begin: const Offset(0, 0.06),
-          end: Offset.zero,
-        ).animate(animation),
-        child: child,
       ),
     );
   }
