@@ -351,15 +351,6 @@ class DashboardScreen extends ConsumerWidget {
           },
         ),
 
-        // Today Quick-Log Strip ("Repeat Frequent" 1-tap chips)
-        QuickLogFrequentStrip(
-          allTxs: allTxs,
-          defaultAccount: accountsWithBal
-              .where((e) => !e.account.isArchived)
-              .map((e) => e.account)
-              .firstOrNull,
-        ),
-
         if (!accountsWithBal.any((e) => !e.account.isArchived)) ...[
           GlassCard(
             level: GlassSurfaceLevel.glass,

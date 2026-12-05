@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
+
 class AppUpdateInfo {
   const AppUpdateInfo({
     required this.currentBuild,
@@ -32,9 +34,9 @@ class AppVersionService {
     String? currentVersionName,
     String? manifestUrl,
     HttpClient Function()? httpClientFactory,
-  })  : currentBuildNumber = currentBuildNumber ??
+  })  : _resolvedBuildNumber = currentBuildNumber ??
             const int.fromEnvironment('APP_BUILD_NUMBER', defaultValue: 1),
-        currentVersionName = currentVersionName ??
+        _resolvedVersionName = currentVersionName ??
             const String.fromEnvironment(
               'APP_VERSION_NAME',
               defaultValue: '1.0.0',
@@ -47,16 +49,40 @@ class AppVersionService {
             ),
         _httpClientFactory = httpClientFactory ?? HttpClient.new;
 
-  final int currentBuildNumber;
-  final String currentVersionName;
+  static const MethodChannel _appInfoChannel = MethodChannel('vaulta/app_info');
+
+  int _resolvedBuildNumber;
+  String _resolvedVersionName;
+  bool _versionResolved = false;
+
+  int get currentBuildNumber => _resolvedBuildNumber;
+  String get currentVersionName => _resolvedVersionName;
   final String _manifestUrl;
   final HttpClient Function() _httpClientFactory;
 
-  String get currentVersionLabel => '$currentVersionName+$currentBuildNumber';
+  String get currentVersionLabel => '$_resolvedVersionName+$_resolvedBuildNumber';
+
+  Future<void> _ensureVersionResolved() async {
+    if (_versionResolved) return;
+    _versionResolved = true;
+    try {
+      final map = await _appInfoChannel
+          .invokeMapMethod<String, dynamic>('getVersionInfo');
+      if (map != null) {
+        final name = map['versionName']?.toString().trim();
+        final build = (map['buildNumber'] as num?)?.toInt();
+        if (name != null && name.isNotEmpty) _resolvedVersionName = name;
+        if (build != null && build > 0) _resolvedBuildNumber = build;
+      }
+    } catch (_) {
+      // Fallback to compile-time defaults on non-Android or test bindings.
+    }
+  }
 
   /// Fetches the latest release metadata. Returns `null` when offline,
   /// unconfigured, or no newer version is found.
   Future<AppUpdateInfo?> checkForUpdate() async {
+    await _ensureVersionResolved();
     if (_manifestUrl.trim().isEmpty) return null;
     final client = _httpClientFactory();
     try {
@@ -72,7 +98,7 @@ class AppVersionService {
       final body = await utf8.decoder.bind(res).join();
       final info = parseUpdatePayload(
         body,
-        currentBuild: currentBuildNumber,
+        currentBuild: _resolvedBuildNumber,
       );
       if (info == null || !info.hasUpdate) return null;
       return info;

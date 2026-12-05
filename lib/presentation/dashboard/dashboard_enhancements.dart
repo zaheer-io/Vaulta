@@ -6,7 +6,6 @@ import '../../core/providers/app_providers.dart';
 import '../../core/theme/vaulta_theme.dart';
 import '../../core/theme/vaulta_tokens.dart';
 import '../../core/utils/money.dart';
-import '../../domain/entities/account.dart';
 import '../../domain/entities/savings_goal.dart';
 import '../../domain/entities/split_iou.dart';
 import '../../domain/entities/transaction_record.dart';
@@ -146,105 +145,6 @@ class _SparklinePainter extends CustomPainter {
   @override
   bool shouldRepaint(_SparklinePainter oldDelegate) =>
       oldDelegate.points != points;
-}
-
-/// 1-tap "Repeat Frequent" quick-log chips for daily habits on Home.
-class QuickLogFrequentStrip extends ConsumerWidget {
-  const QuickLogFrequentStrip({
-    super.key,
-    required this.allTxs,
-    required this.defaultAccount,
-  });
-
-  final List<TransactionRecord> allTxs;
-  final Account? defaultAccount;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final account = defaultAccount;
-    if (account == null) return const SizedBox.shrink();
-
-    final freq = <String, ({TransactionRecord sample, int count})>{};
-    for (final tx in allTxs) {
-      if (tx.isDeleted || tx.type != TransactionType.expense) continue;
-      final desc = tx.description?.trim() ?? '';
-      if (desc.isEmpty || tx.amountMinor <= 0) continue;
-      final key = '${desc.toLowerCase()}|${tx.amountMinor}';
-      final cur = freq[key];
-      freq[key] = (sample: cur?.sample ?? tx, count: (cur?.count ?? 0) + 1);
-    }
-
-    if (freq.isEmpty) return const SizedBox.shrink();
-
-    final top = freq.values.toList()
-      ..sort((a, b) => b.count.compareTo(a.count));
-    final chips = top.take(3).map((e) => e.sample).toList();
-
-    final colors = context.vaultaColors;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Wrap(
-        spacing: 8,
-        runSpacing: 6,
-        children: [
-          for (final item in chips)
-            Builder(
-              builder: (context) {
-                final amountLabel = Money.format(
-                  item.amountMinor,
-                  trimTrailingZeroDecimals: true,
-                );
-                return ActionChip(
-                  avatar: Icon(
-                    Icons.bolt_rounded,
-                    size: 15,
-                    color: colors.primaryAccent,
-                  ),
-                  label: Text(
-                    '${item.description!.trim()} $amountLabel',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: colors.textPrimary,
-                    ),
-                  ),
-                  backgroundColor: isDark
-                      ? Colors.white.withValues(alpha: 0.08)
-                      : Colors.white,
-                  side: BorderSide(color: colors.glassBorder),
-                  visualDensity: VisualDensity.compact,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(VaultaRadii.pill),
-                  ),
-                  onPressed: () async {
-                    final repo = ref.read(walletRepositoryProvider);
-                    final saved = await repo.saveTransaction(
-                      type: TransactionType.expense,
-                      amountMinor: item.amountMinor,
-                      accountId: item.accountId.isNotEmpty
-                          ? item.accountId
-                          : account.id,
-                      categoryId: item.categoryId,
-                      description: item.description,
-                      paymentMethod: item.paymentMethod ?? 'UPI',
-                      transactionAt: DateTime.now(),
-                    );
-                    if (!context.mounted) return;
-                    VaultaToast.success(
-                      context,
-                      'Logged ${item.description!.trim()} ($amountLabel)',
-                    );
-                    assert(saved.id.isNotEmpty);
-                  },
-                );
-              },
-            ),
-        ],
-      ),
-    );
-  }
 }
 
 /// Compact "Owed to Me" pill/card for unsettled split expenses (IOUs).
@@ -418,7 +318,7 @@ class SavingsGoalsSection extends ConsumerWidget {
                 ),
               ),
               TextButton.icon(
-                onPressed: () => _openAddGoalDialog(context, ref),
+                onPressed: () => _openGoalSheet(context, ref),
                 icon: const Icon(Icons.add_rounded, size: 18),
                 label: const Text('New Goal'),
               ),
@@ -428,7 +328,7 @@ class SavingsGoalsSection extends ConsumerWidget {
             GlassCard(
               level: GlassSurfaceLevel.standard,
               padding: const EdgeInsets.all(14),
-              onTap: () => _openAddGoalDialog(context, ref),
+              onTap: () => _openGoalSheet(context, ref),
               child: Row(
                 children: [
                   Container(
@@ -461,6 +361,7 @@ class SavingsGoalsSection extends ConsumerWidget {
               GlassCard(
                 level: GlassSurfaceLevel.standard,
                 padding: const EdgeInsets.all(14),
+                onTap: () => _openGoalSheet(context, ref, existing: goal),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -567,98 +468,418 @@ class SavingsGoalsSection extends ConsumerWidget {
     );
   }
 
-  Future<void> _openAddGoalDialog(BuildContext context, WidgetRef ref) async {
-    final nameCtrl = TextEditingController();
-    final targetCtrl = TextEditingController();
-    final savedCtrl = TextEditingController(text: '0');
-    DateTime? targetDate;
+  static const _goalColors = [
+    0xFF0A84FF,
+    0xFF059669,
+    0xFF7C3AED,
+    0xFFD97706,
+    0xFFE11D48,
+    0xFF111827,
+  ];
 
-    await showDialog<void>(
+  static const _goalPresets = [
+    'Emergency Fund',
+    'Vacation',
+    'New Phone',
+    'Bike / Car',
+    'Education',
+  ];
+
+  Future<void> _openGoalSheet(
+    BuildContext context,
+    WidgetRef ref, {
+    SavingsGoal? existing,
+  }) async {
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final targetCtrl = TextEditingController(
+      text: existing != null
+          ? (existing.targetMinor / 100).toStringAsFixed(
+              existing.targetMinor % 100 == 0 ? 0 : 2,
+            )
+          : '',
+    );
+    final savedCtrl = TextEditingController(
+      text: existing != null
+          ? (existing.savedMinor / 100).toStringAsFixed(
+              existing.savedMinor % 100 == 0 ? 0 : 2,
+            )
+          : '0',
+    );
+    var targetDate = existing?.targetDate;
+    var selectedColor = existing?.colorValue ?? _goalColors.first;
+    var selectedAccountId = existing?.accountId;
+    final accounts = (ref.read(accountsStreamProvider).value ?? const [])
+        .where((a) => !a.isArchived)
+        .toList();
+
+    await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      useSafeArea: true,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('New Savings Goal'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Goal Name (e.g. Emergency Fund)',
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: targetCtrl,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(
-                  labelText: 'Target Amount',
-                  prefixText: '₹ ',
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: savedCtrl,
-                keyboardType:
-                    const TextInputType.numberWithOptions(decimal: true),
-                decoration: const InputDecoration(
-                  labelText: 'Already Saved (optional)',
-                  prefixText: '₹ ',
-                ),
-              ),
-              const SizedBox(height: 10),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  onPressed: () async {
-                    final picked = await showDatePicker(
-                      context: ctx,
-                      initialDate:
-                          DateTime.now().add(const Duration(days: 90)),
-                      firstDate: DateTime.now(),
-                      lastDate: DateTime(2100),
-                    );
-                    if (picked != null) {
-                      setDialogState(() => targetDate = picked);
-                    }
-                  },
-                  icon: const Icon(Icons.calendar_today_rounded, size: 16),
-                  label: Text(
-                    targetDate == null
-                        ? 'Set Target Date (optional)'
-                        : 'Target: ${DateFormat('dd MMM yyyy').format(targetDate!)}',
+        builder: (ctx, setSheetState) {
+          final colors = ctx.vaultaColors;
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          final surfaceBg =
+              isDark ? const Color(0xFF0F172A) : const Color(0xFFF9F8F6);
+          final fieldBg =
+              isDark ? Colors.white.withValues(alpha: 0.08) : Colors.white;
+          final borderCol = isDark
+              ? Colors.white.withValues(alpha: 0.12)
+              : const Color(0xFFE5E7EB);
+          final primaryBtn =
+              isDark ? colors.primaryAccent : const Color(0xFF111827);
+          final bottomInset = MediaQuery.viewInsetsOf(ctx).bottom;
+
+          final targetVal = double.tryParse(targetCtrl.text.trim()) ?? 0;
+          final savedVal = double.tryParse(savedCtrl.text.trim()) ?? 0;
+          final remaining = (targetVal - savedVal).clamp(0.0, double.infinity);
+          String? monthlyHint;
+          if (targetDate != null && remaining > 0) {
+            final days =
+                targetDate!.difference(DateTime.now()).inDays.clamp(1, 36500);
+            final months = (days / 30.0).clamp(1.0, 1200.0);
+            final perMonth = (remaining / months).ceil();
+            monthlyHint =
+                'Save ${Money.format(perMonth * 100, trimTrailingZeroDecimals: true)}/month to reach your goal on time';
+          }
+
+          return Container(
+            decoration: BoxDecoration(
+              color: surfaceBg,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(24)),
+              border: Border(top: BorderSide(color: borderCol)),
+            ),
+            padding: EdgeInsets.fromLTRB(20, 10, 20, 18 + bottomInset),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: colors.textSecondary.withValues(alpha: 0.32),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          existing == null
+                              ? 'New Savings Goal'
+                              : 'Edit Savings Goal',
+                          style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w800,
+                              ),
+                        ),
+                      ),
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => Navigator.pop(ctx),
+                        icon: const Icon(Icons.close_rounded, size: 20),
+                      ),
+                    ],
+                  ),
+                  if (existing == null) ...[
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final preset in _goalPresets)
+                          ActionChip(
+                            label: Text(
+                              preset,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            backgroundColor: fieldBg,
+                            side: BorderSide(color: borderCol),
+                            visualDensity: VisualDensity.compact,
+                            shape: RoundedRectangleBorder(
+                              borderRadius:
+                                  BorderRadius.circular(VaultaRadii.pill),
+                            ),
+                            onPressed: () {
+                              setSheetState(() {
+                                nameCtrl.text = preset;
+                              });
+                            },
+                          ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: InputDecoration(
+                      labelText: 'Goal Name',
+                      hintText: 'e.g. Emergency Fund',
+                      prefixIcon: const Icon(Icons.flag_outlined, size: 20),
+                      filled: true,
+                      fillColor: fieldBg,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide(color: borderCol),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide(color: borderCol),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: targetCtrl,
+                          onChanged: (_) => setSheetState(() {}),
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          decoration: InputDecoration(
+                            labelText: 'Target',
+                            prefixText: '₹ ',
+                            filled: true,
+                            fillColor: fieldBg,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide(color: borderCol),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide(color: borderCol),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: savedCtrl,
+                          onChanged: (_) => setSheetState(() {}),
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          decoration: InputDecoration(
+                            labelText: 'Saved So Far',
+                            prefixText: '₹ ',
+                            filled: true,
+                            fillColor: fieldBg,
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide(color: borderCol),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide(color: borderCol),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  // Color Picker Row
+                  Row(
+                    children: [
+                      Text(
+                        'Color',
+                        style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: colors.textSecondary,
+                            ),
+                      ),
+                      const SizedBox(width: 12),
+                      for (final c in _goalColors)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: GestureDetector(
+                            onTap: () => setSheetState(() => selectedColor = c),
+                            child: Container(
+                              width: 26,
+                              height: 26,
+                              decoration: BoxDecoration(
+                                color: Color(c),
+                                shape: BoxShape.circle,
+                                border: selectedColor == c
+                                    ? Border.all(
+                                        color: isDark
+                                            ? Colors.white
+                                            : const Color(0xFF111827),
+                                        width: 2.5,
+                                      )
+                                    : null,
+                              ),
+                              child: selectedColor == c
+                                  ? const Icon(
+                                      Icons.check_rounded,
+                                      size: 14,
+                                      color: Colors.white,
+                                    )
+                                  : null,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  if (accounts.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      'Link Wallet (optional)',
+                      style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: colors.textSecondary,
+                          ),
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final acc in accounts)
+                          ChoiceChip(
+                            label: Text(acc.name),
+                            selected: selectedAccountId == acc.id,
+                            onSelected: (sel) => setSheetState(
+                              () => selectedAccountId = sel ? acc.id : null,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            side: BorderSide(color: borderCol),
+                          ),
+                          onPressed: () async {
+                            final picked = await showDatePicker(
+                              context: ctx,
+                              initialDate: targetDate ??
+                                  DateTime.now().add(const Duration(days: 90)),
+                              firstDate: DateTime.now(),
+                              lastDate: DateTime(2100),
+                            );
+                            if (picked != null) {
+                              setSheetState(() => targetDate = picked);
+                            }
+                          },
+                          icon: const Icon(
+                            Icons.calendar_today_rounded,
+                            size: 16,
+                          ),
+                          label: Text(
+                            targetDate == null
+                                ? 'Set Target Date (optional)'
+                                : 'Target: ${DateFormat('dd MMM yyyy').format(targetDate!)}',
+                          ),
+                        ),
+                      ),
+                      if (targetDate != null) ...[
+                        const SizedBox(width: 6),
+                        IconButton(
+                          tooltip: 'Clear Date',
+                          onPressed: () =>
+                              setSheetState(() => targetDate = null),
+                          icon: const Icon(Icons.close_rounded, size: 18),
+                        ),
+                      ],
+                    ],
+                  ),
+                  if (monthlyHint != null) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 9,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Color(selectedColor).withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.auto_graph_rounded,
+                            size: 16,
+                            color: Color(selectedColor),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              monthlyHint,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Color(selectedColor),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: primaryBtn,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                      ),
+                    ),
+                    onPressed: () async {
+                      final name = nameCtrl.text.trim();
+                      final tVal =
+                          double.tryParse(targetCtrl.text.trim()) ?? 0;
+                      final sVal =
+                          double.tryParse(savedCtrl.text.trim()) ?? 0;
+                      if (name.isEmpty || tVal <= 0) return;
+                      await ref
+                          .read(goalsAndSplitsRepositoryProvider)
+                          .createOrUpdateGoal(
+                            id: existing?.id,
+                            name: name,
+                            targetMinor: (tVal * 100).round(),
+                            savedMinor: (sVal * 100).round(),
+                            targetDate: targetDate,
+                            accountId: selectedAccountId,
+                            colorValue: selectedColor,
+                          );
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    },
+                    child: Text(
+                      existing == null ? 'Create Goal' : 'Save Changes',
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
             ),
-            FilledButton(
-              onPressed: () async {
-                final name = nameCtrl.text.trim();
-                final targetVal =
-                    double.tryParse(targetCtrl.text.trim()) ?? 0;
-                final savedVal = double.tryParse(savedCtrl.text.trim()) ?? 0;
-                if (name.isEmpty || targetVal <= 0) return;
-                await ref
-                    .read(goalsAndSplitsRepositoryProvider)
-                    .createOrUpdateGoal(
-                      name: name,
-                      targetMinor: (targetVal * 100).round(),
-                      savedMinor: (savedVal * 100).round(),
-                      targetDate: targetDate,
-                    );
-                if (ctx.mounted) Navigator.pop(ctx);
-              },
-              child: const Text('Create'),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
@@ -673,14 +894,34 @@ class SavingsGoalsSection extends ConsumerWidget {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Add to ${goal.name}'),
-        content: TextField(
-          controller: amountCtrl,
-          autofocus: true,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(
-            labelText: 'Contribution Amount',
-            prefixText: '₹ ',
-          ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            TextField(
+              controller: amountCtrl,
+              autofocus: true,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Contribution Amount',
+                prefixText: '₹ ',
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final quick in [500, 1000, 5000])
+                  ActionChip(
+                    label: Text('+₹$quick'),
+                    onPressed: () {
+                      amountCtrl.text = quick.toString();
+                    },
+                  ),
+              ],
+            ),
+          ],
         ),
         actions: [
           TextButton(

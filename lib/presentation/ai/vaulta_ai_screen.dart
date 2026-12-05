@@ -1,9 +1,13 @@
+import 'dart:io';
 import 'dart:ui';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_mlkit_document_scanner/google_mlkit_document_scanner.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../../core/constants/category_icons.dart';
 import '../../core/providers/app_providers.dart';
@@ -46,6 +50,7 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
   String? _revealedMetadataMessageId;
   String _activeModel = GeminiAdvisorService.defaultModel;
   bool _loading = false;
+  bool _scanningReceipt = false;
   bool _showScrollDown = false;
   bool _inputFocused = false;
   bool _sentInitialPrompt = false;
@@ -483,6 +488,144 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Future<bool> _ensureCameraPermission() async {
+    try {
+      var status = await Permission.camera.status;
+      if (status.isGranted) return true;
+      status = await Permission.camera.request();
+      if (status.isGranted) return true;
+      if (mounted) {
+        VaultaToast.warning(
+          context,
+          'Camera permission is required to scan receipts.',
+        );
+      }
+      return false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _openScanReceiptSheet(
+    List<Account> accounts,
+    List<CategoryEntity> categories,
+  ) async {
+    if (_scanningReceipt) return;
+    if (!accounts.any((a) => !a.isArchived)) {
+      VaultaToast.warning(context, 'Please add a wallet first.');
+      return;
+    }
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.document_scanner_rounded),
+                title: const Text('Scan Receipt (Auto-Crop)'),
+                subtitle: const Text('Smart scanner + AI auto-fill'),
+                onTap: () => Navigator.pop(ctx, 'scan'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_camera_outlined),
+                title: const Text('Take Photo'),
+                onTap: () => Navigator.pop(ctx, 'camera'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined),
+                title: const Text('Upload from Gallery'),
+                onTap: () => Navigator.pop(ctx, 'gallery'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+
+    File? pickedFile;
+    if (choice == 'scan') {
+      if (!await _ensureCameraPermission()) return;
+      final scanner = DocumentScanner(
+        options: DocumentScannerOptions(
+          documentFormats: const {DocumentFormat.jpeg},
+          mode: ScannerMode.full,
+          isGalleryImport: true,
+          pageLimit: 1,
+        ),
+      );
+      try {
+        final result = await scanner.scanDocument();
+        final images = result.images;
+        if (images != null && images.isNotEmpty) {
+          pickedFile = File(images.first);
+        }
+      } catch (_) {
+        if (mounted) {
+          final picker = ImagePicker();
+          final x = await picker.pickImage(
+            source: ImageSource.camera,
+            imageQuality: 85,
+            maxWidth: 1600,
+          );
+          if (x != null) pickedFile = File(x.path);
+        }
+      } finally {
+        await scanner.close();
+      }
+    } else {
+      final source =
+          choice == 'camera' ? ImageSource.camera : ImageSource.gallery;
+      if (source == ImageSource.camera && !await _ensureCameraPermission()) {
+        return;
+      }
+      final picker = ImagePicker();
+      final x = await picker.pickImage(
+        source: source,
+        imageQuality: 85,
+        maxWidth: 1600,
+      );
+      if (x != null) pickedFile = File(x.path);
+    }
+
+    if (pickedFile == null || !mounted) return;
+    await _processScannedReceipt(pickedFile, categories);
+  }
+
+  Future<void> _processScannedReceipt(
+    File file,
+    List<CategoryEntity> categories,
+  ) async {
+    setState(() => _scanningReceipt = true);
+    VaultaToast.info(context, 'Reading receipt with AI...');
+    ReceiptExtractionResult? extracted;
+    try {
+      final expenseCats = categories
+          .where((c) => c.type == 'expense')
+          .map((c) => c.name)
+          .toList();
+      extracted = await ref
+          .read(geminiAdvisorServiceProvider)
+          .extractReceiptDetails(file, categoryNames: expenseCats);
+    } finally {
+      if (mounted) setState(() => _scanningReceipt = false);
+    }
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      VaultaPageRoute(
+        builder: (_) => AddTransactionScreen(
+          initialType: TransactionType.expense,
+          initialReceiptFile: file,
+          initialExtraction: extracted,
         ),
       ),
     );
@@ -1321,6 +1464,9 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
                   glowAnimation: _glowCtrl,
                   isFocused: _inputFocused,
                   loading: _loading,
+                  scanningReceipt: _scanningReceipt,
+                  onScanReceipt: () =>
+                      _openScanReceiptSheet(accounts, categories),
                   onSend: () => _submitTyped(
                     snapshot,
                     transactions,
@@ -1526,37 +1672,25 @@ class _UserMessageBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.vaultaColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bubbleBg = isDark ? colors.primaryAccent : const Color(0xFF111827);
+
     return Align(
       alignment: Alignment.centerRight,
       child: Container(
-        margin: const EdgeInsets.only(bottom: 18, left: 52),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+        margin: const EdgeInsets.only(bottom: 18, left: 56),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
         decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [Color(0xFF1E293B), Color(0xFF2563EB)],
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-          ),
-          borderRadius: const BorderRadius.only(
-            topLeft: Radius.circular(22),
-            topRight: Radius.circular(22),
-            bottomLeft: Radius.circular(22),
-            bottomRight: Radius.circular(6),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFF1E293B).withValues(alpha: 0.14),
-              blurRadius: 12,
-              offset: const Offset(0, 4),
-            ),
-          ],
+          color: bubbleBg,
+          borderRadius: BorderRadius.circular(20),
         ),
         child: Text(
           message.text,
           style: const TextStyle(
             color: Colors.white,
             fontSize: 14.5,
-            height: 1.38,
+            height: 1.4,
             fontWeight: FontWeight.w500,
           ),
         ),
@@ -2072,6 +2206,8 @@ class _FloatingGlassInputCapsule extends StatelessWidget {
     required this.glowAnimation,
     required this.isFocused,
     required this.loading,
+    required this.scanningReceipt,
+    required this.onScanReceipt,
     required this.onSend,
   });
 
@@ -2080,41 +2216,78 @@ class _FloatingGlassInputCapsule extends StatelessWidget {
   final Animation<double> glowAnimation;
   final bool isFocused;
   final bool loading;
+  final bool scanningReceipt;
+  final VoidCallback onScanReceipt;
   final VoidCallback onSend;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.vaultaColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final capsuleBg = isDark
+        ? const Color(0xFF1E293B).withValues(alpha: 0.92)
+        : Colors.white.withValues(alpha: 0.96);
+    final capsuleBorder = isFocused
+        ? colors.primaryAccent.withValues(alpha: 0.50)
+        : (isDark
+            ? Colors.white.withValues(alpha: 0.12)
+            : const Color(0xFFE5E7EB));
+    final sendBg = isDark ? colors.primaryAccent : const Color(0xFF111827);
+    final iconColor = isDark
+        ? Colors.white.withValues(alpha: 0.85)
+        : const Color(0xFF374151);
 
     return ClipRRect(
-      borderRadius: BorderRadius.circular(28),
+      borderRadius: BorderRadius.circular(26),
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.fromLTRB(18, 6, 6, 6),
+          constraints: const BoxConstraints(minHeight: 48),
+          padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
           decoration: BoxDecoration(
-            color: (isDark ? const Color(0xFF0F172A) : Colors.white)
-                .withValues(alpha: 0.86),
-            borderRadius: BorderRadius.circular(28),
-            border: Border.all(
-              color: isFocused
-                  ? colors.primaryAccent.withValues(alpha: 0.45)
-                  : colors.glassBorder.withValues(alpha: 0.35),
-              width: 1,
-            ),
+            color: capsuleBg,
+            borderRadius: BorderRadius.circular(26),
+            border: Border.all(color: capsuleBorder, width: 1),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.06),
-                blurRadius: 16,
-                offset: const Offset(0, 4),
+                color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.06),
+                blurRadius: 14,
+                offset: const Offset(0, 3),
               ),
             ],
           ),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
+              Tooltip(
+                message: 'Scan Receipt to Add Transaction',
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: scanningReceipt ? null : onScanReceipt,
+                  child: SizedBox(
+                    width: 36,
+                    height: 36,
+                    child: Center(
+                      child: scanningReceipt
+                          ? SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: colors.primaryAccent,
+                              ),
+                            )
+                          : Icon(
+                              Icons.add_rounded,
+                              size: 22,
+                              color: iconColor,
+                            ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
               Expanded(
                 child: TextField(
                   controller: controller,
@@ -2122,48 +2295,65 @@ class _FloatingGlassInputCapsule extends StatelessWidget {
                   textInputAction: TextInputAction.send,
                   minLines: 1,
                   maxLines: 4,
+                  style: const TextStyle(fontSize: 15),
                   decoration: const InputDecoration(
                     border: InputBorder.none,
                     enabledBorder: InputBorder.none,
                     focusedBorder: InputBorder.none,
                     disabledBorder: InputBorder.none,
                     filled: false,
-                    hintText: 'Ask about budgets, last day, or any shop...',
+                    hintText: 'Ask Vaulta AI',
                     isDense: true,
-                    contentPadding: EdgeInsets.symmetric(vertical: 10),
+                    contentPadding: EdgeInsets.symmetric(vertical: 8),
                   ),
                   onSubmitted: (_) => onSend(),
                 ),
               ),
-              const SizedBox(width: 8),
-              GestureDetector(
-                onTap: loading ? null : onSend,
-                child: Container(
-                  width: 38,
-                  height: 38,
-                  decoration: const BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: LinearGradient(
-                      colors: [Color(0xFF1E293B), Color(0xFF2563EB)],
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
+              Tooltip(
+                message: 'Scan Receipt',
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: scanningReceipt ? null : onScanReceipt,
+                  child: SizedBox(
+                    width: 36,
+                    height: 36,
+                    child: Center(
+                      child: Icon(
+                        Icons.document_scanner_outlined,
+                        size: 19,
+                        color: iconColor,
+                      ),
                     ),
                   ),
-                  child: Center(
-                    child: loading
-                        ? const SizedBox(
-                            width: 16,
-                            height: 16,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
+                ),
+              ),
+              const SizedBox(width: 4),
+              Material(
+                color: sendBg,
+                shape: const CircleBorder(),
+                elevation: 0,
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: loading ? null : onSend,
+                  child: SizedBox(
+                    width: 34,
+                    height: 34,
+                    child: Center(
+                      child: loading
+                          ? const SizedBox(
+                              width: 15,
+                              height: 15,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Icon(
+                              Icons.arrow_upward_rounded,
                               color: Colors.white,
+                              size: 18,
                             ),
-                          )
-                        : const Icon(
-                            Icons.arrow_upward_rounded,
-                            color: Colors.white,
-                            size: 19,
-                          ),
+                    ),
                   ),
                 ),
               ),

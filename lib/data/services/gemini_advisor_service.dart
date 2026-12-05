@@ -904,10 +904,13 @@ class GeminiAdvisorService {
     return (text, totalTokens);
   }
 
-  /// Extracts merchant name, total amount, and date from a receipt image using
-  /// multimodal Gemini via OpenRouter. Returns `null` if AI is unconfigured or
-  /// extraction fails.
-  Future<ReceiptExtractionResult?> extractReceiptDetails(File imageFile) async {
+  /// Extracts merchant/shop name, food/item names, best-matching category,
+  /// total amount, date, and time from a receipt image using multimodal Gemini
+  /// via OpenRouter. Returns `null` if AI is unconfigured or extraction fails.
+  Future<ReceiptExtractionResult?> extractReceiptDetails(
+    File imageFile, {
+    List<String> categoryNames = const [],
+  }) async {
     final apiKey = await getApiKey();
     if (apiKey.isEmpty) return null;
     if (!await imageFile.exists()) return null;
@@ -920,6 +923,11 @@ class GeminiAdvisorService {
     final dataUrl = 'data:$mime;base64,${base64Encode(bytes)}';
     final model = await getModel();
 
+    final categoryHint = categoryNames.isEmpty
+        ? ''
+        : ' Available categories: ${categoryNames.join(', ')}. '
+            'Pick the single best matching category name from that list.';
+
     final body = {
       'model': model,
       'messages': [
@@ -929,10 +937,14 @@ class GeminiAdvisorService {
             {
               'type': 'text',
               'text':
-                  'Extract the merchant/store name, total amount (number only), '
-                      'and date (YYYY-MM-DD) from this receipt. '
+                  'Extract from this receipt: merchant/shop name, food or item '
+                      'names bought (concise comma-separated string), best '
+                      'category, total amount (number only), date (YYYY-MM-DD), '
+                      'and time (24h HH:mm if printed).$categoryHint '
                       'Reply ONLY with JSON like '
-                      '{"merchant":"Swiggy","amount":245.50,"date":"2026-12-05"}. '
+                      '{"merchant":"Swiggy","items":"Masala Dosa, Filter Coffee",'
+                      '"category":"Food & Dining","amount":245.50,'
+                      '"date":"2026-12-05","time":"14:35"}. '
                       'Use null for any field not clearly visible.',
             },
             {
@@ -943,7 +955,7 @@ class GeminiAdvisorService {
         },
       ],
       'temperature': 0.1,
-      'max_tokens': 180,
+      'max_tokens': 260,
     };
 
     final client = HttpClient();
@@ -982,11 +994,29 @@ class GeminiAdvisorService {
     try {
       final map = jsonDecode(cleaned.substring(start, end + 1));
       if (map is! Map<String, dynamic>) return null;
-      final rawMerchant = map['merchant']?.toString().trim();
-      final merchant =
-          (rawMerchant == null || rawMerchant.isEmpty || rawMerchant == 'null')
-              ? null
-              : rawMerchant;
+
+      String? cleanStr(dynamic v) {
+        if (v == null) return null;
+        final s = v.toString().trim();
+        if (s.isEmpty || s.toLowerCase() == 'null') return null;
+        return s;
+      }
+
+      final merchant = cleanStr(map['merchant']);
+      final category = cleanStr(map['category']);
+
+      String? items;
+      final rawItems = map['items'];
+      if (rawItems is List) {
+        final joined = rawItems
+            .map((e) => e?.toString().trim() ?? '')
+            .where((e) => e.isNotEmpty)
+            .join(', ');
+        if (joined.isNotEmpty) items = joined;
+      } else {
+        items = cleanStr(rawItems);
+      }
+
       final rawAmount = map['amount'];
       double? amount;
       if (rawAmount is num) {
@@ -994,15 +1024,49 @@ class GeminiAdvisorService {
       } else if (rawAmount is String) {
         amount = double.tryParse(rawAmount.replaceAll(RegExp(r'[^0-9.]'), ''));
       }
-      final rawDate = map['date']?.toString().trim();
-      final date = (rawDate != null && rawDate.isNotEmpty)
-          ? DateTime.tryParse(rawDate)
-          : null;
-      if (merchant == null && amount == null && date == null) return null;
+
+      final rawDate = cleanStr(map['date']);
+      final date = rawDate != null ? DateTime.tryParse(rawDate) : null;
+
+      int? timeHour;
+      int? timeMinute;
+      final rawTime = cleanStr(map['time']);
+      if (rawTime != null) {
+        final m = RegExp(
+          r'^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?$',
+          caseSensitive: false,
+        ).firstMatch(rawTime);
+        if (m != null) {
+          var h = int.tryParse(m.group(1)!);
+          final min = int.tryParse(m.group(2)!);
+          final ampm = m.group(3)?.toUpperCase();
+          if (h != null && min != null && min >= 0 && min <= 59) {
+            if (ampm == 'PM' && h < 12) h += 12;
+            if (ampm == 'AM' && h == 12) h = 0;
+            if (h >= 0 && h <= 23) {
+              timeHour = h;
+              timeMinute = min;
+            }
+          }
+        }
+      }
+
+      if (merchant == null &&
+          items == null &&
+          category == null &&
+          amount == null &&
+          date == null &&
+          timeHour == null) {
+        return null;
+      }
       return ReceiptExtractionResult(
         merchant: merchant,
+        items: items,
+        category: category,
         amount: amount,
         date: date,
+        timeHour: timeHour,
+        timeMinute: timeMinute,
       );
     } catch (_) {
       return null;
@@ -1013,11 +1077,19 @@ class GeminiAdvisorService {
 class ReceiptExtractionResult {
   const ReceiptExtractionResult({
     this.merchant,
+    this.items,
+    this.category,
     this.amount,
     this.date,
+    this.timeHour,
+    this.timeMinute,
   });
 
   final String? merchant;
+  final String? items;
+  final String? category;
   final double? amount;
   final DateTime? date;
+  final int? timeHour;
+  final int? timeMinute;
 }

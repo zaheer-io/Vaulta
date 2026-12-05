@@ -17,6 +17,7 @@ import '../../core/router/vaulta_page_route.dart';
 import '../../core/theme/vaulta_theme.dart';
 import '../../core/theme/vaulta_tokens.dart';
 import '../../core/utils/money.dart';
+import '../../data/services/gemini_advisor_service.dart';
 import '../../domain/entities/account.dart';
 import '../../domain/entities/category.dart';
 import '../../domain/entities/saved_location.dart';
@@ -34,11 +35,15 @@ class AddTransactionScreen extends ConsumerStatefulWidget {
     this.initialType = TransactionType.expense,
     this.existingTransaction,
     this.existingTagIds = const [],
+    this.initialReceiptFile,
+    this.initialExtraction,
   });
 
   final TransactionType initialType;
   final TransactionRecord? existingTransaction;
   final List<String> existingTagIds;
+  final File? initialReceiptFile;
+  final ReceiptExtractionResult? initialExtraction;
 
   @override
   ConsumerState<AddTransactionScreen> createState() =>
@@ -118,6 +123,18 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
     _selectedTagIds = {...widget.existingTagIds};
     _splitPersonCtrl = TextEditingController();
     _splitOwedCtrl = TextEditingController();
+    if (existing == null && widget.initialReceiptFile != null) {
+      _pendingReceiptFile = widget.initialReceiptFile;
+    }
+    if (existing == null && widget.initialExtraction != null) {
+      Future.microtask(() {
+        if (!mounted) return;
+        final allCats = ref.read(categoriesStreamProvider).value ?? const [];
+        final catType = _type == TransactionType.income ? 'income' : 'expense';
+        final typeCats = allCats.where((c) => c.type == catType).toList();
+        _applyExtractedReceipt(widget.initialExtraction!, typeCats);
+      });
+    }
   }
 
   @override
@@ -2022,46 +2039,83 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
     }
   }
 
+  bool _applyExtractedReceipt(
+    ReceiptExtractionResult extracted,
+    List<CategoryEntity> typeCats,
+  ) {
+    var updated = false;
+    setState(() {
+      if (extracted.merchant != null && _noteCtrl.text.trim().isEmpty) {
+        _noteCtrl.text = extracted.merchant!;
+        updated = true;
+      }
+      final commentParts = <String>[
+        if (extracted.items != null) 'Items: ${extracted.items}',
+        if (extracted.merchant != null) 'Shop: ${extracted.merchant}',
+      ];
+      if (commentParts.isNotEmpty && _extraNotesCtrl.text.trim().isEmpty) {
+        _extraNotesCtrl.text = commentParts.join(' • ');
+        updated = true;
+      }
+      if (extracted.category != null && typeCats.isNotEmpty) {
+        final target = extracted.category!.toLowerCase();
+        final matched = typeCats
+                .where((c) => c.name.toLowerCase() == target)
+                .firstOrNull ??
+            typeCats
+                .where(
+                  (c) =>
+                      c.name.toLowerCase().contains(target) ||
+                      target.contains(c.name.toLowerCase()),
+                )
+                .firstOrNull;
+        if (matched != null) {
+          _categoryId = matched.id;
+          updated = true;
+        }
+      }
+      if (extracted.amount != null && extracted.amount! > 0) {
+        final amt = extracted.amount!;
+        final formatted = amt == amt.roundToDouble()
+            ? amt.toInt().toString()
+            : amt.toStringAsFixed(2);
+        _amountText = formatted;
+        if (_type == TransactionType.transfer) {
+          _transferAmountCtrl.text = formatted;
+        }
+        updated = true;
+      }
+      if (extracted.date != null || extracted.timeHour != null) {
+        final d = extracted.date ?? _selectedDate;
+        _selectedDate = DateTime(
+          d.year,
+          d.month,
+          d.day,
+          extracted.timeHour ?? _selectedDate.hour,
+          extracted.timeMinute ?? _selectedDate.minute,
+        );
+        updated = true;
+      }
+    });
+    _detailsRevision.value++;
+    return updated;
+  }
+
   Future<void> _autoFillFromReceipt(File file) async {
     if (!mounted) return;
     setState(() => _scanningReceipt = true);
     _detailsRevision.value++;
     try {
+      final allCats = ref.read(categoriesStreamProvider).value ?? const [];
+      final catType = _type == TransactionType.income ? 'income' : 'expense';
+      final typeCats = allCats.where((c) => c.type == catType).toList();
       final extracted =
           await ref.read(geminiAdvisorServiceProvider).extractReceiptDetails(
                 file,
+                categoryNames: typeCats.map((c) => c.name).toList(),
               );
       if (!mounted || extracted == null) return;
-      var updated = false;
-      setState(() {
-        if (extracted.merchant != null && _noteCtrl.text.trim().isEmpty) {
-          _noteCtrl.text = extracted.merchant!;
-          updated = true;
-        }
-        if (extracted.amount != null && extracted.amount! > 0) {
-          final amt = extracted.amount!;
-          final formatted = amt == amt.roundToDouble()
-              ? amt.toInt().toString()
-              : amt.toStringAsFixed(2);
-          _amountText = formatted;
-          if (_type == TransactionType.transfer) {
-            _transferAmountCtrl.text = formatted;
-          }
-          updated = true;
-        }
-        if (extracted.date != null) {
-          final d = extracted.date!;
-          _selectedDate = DateTime(
-            d.year,
-            d.month,
-            d.day,
-            _selectedDate.hour,
-            _selectedDate.minute,
-          );
-          updated = true;
-        }
-      });
-      _detailsRevision.value++;
+      final updated = _applyExtractedReceipt(extracted, typeCats);
       if (updated && mounted) {
         VaultaToast.info(context, 'Auto-filled details from receipt ✦');
       }
