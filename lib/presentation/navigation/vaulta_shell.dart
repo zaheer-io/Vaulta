@@ -19,6 +19,7 @@ import '../settings/settings_screen.dart';
 import '../transactions/add_transaction_screen.dart';
 import '../wallets/add_edit_account_screen.dart';
 import '../wallets/wallets_screen.dart';
+import '../widgets/app_update_dialog.dart';
 import '../widgets/glass_card.dart';
 
 /// 5-tab floating glassmorphic navigation shell with smooth animated transitions
@@ -69,6 +70,11 @@ class _VaultaShellState extends ConsumerState<VaultaShell>
           .read(budgetRepositoryProvider)
           .archiveExpiredCustomBudgets(DateTime.now());
       await ref.read(recurringRepositoryProvider).processDueAutoDebits();
+      final updateInfo =
+          await ref.read(appVersionServiceProvider).checkForUpdate();
+      if (updateInfo != null && mounted) {
+        await showAppUpdateDialog(context, updateInfo);
+      }
     });
   }
 

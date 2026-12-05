@@ -24,6 +24,7 @@ import '../../domain/entities/transaction_record.dart';
 import '../auth/cloud_auth_screen.dart';
 import '../profile/user_profile_screen.dart';
 import 'manage_categories_tags_screen.dart';
+import '../widgets/app_update_dialog.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/vaulta_logo.dart';
 import '../widgets/vaulta_toast.dart';
@@ -2227,6 +2228,25 @@ class _AboutDeveloperPage extends StatelessWidget {
                                   ),
                         ),
                       ],
+                    ),
+                  ),
+                  Consumer(
+                    builder: (c, r, _) => TextButton(
+                      onPressed: () async {
+                        final info = await r
+                            .read(appVersionServiceProvider)
+                            .checkForUpdate();
+                        if (!c.mounted) return;
+                        if (info != null) {
+                          await showAppUpdateDialog(c, info);
+                        } else {
+                          VaultaToast.info(
+                            c,
+                            'You are on the latest version (${r.read(appVersionServiceProvider).currentVersionLabel})',
+                          );
+                        }
+                      },
+                      child: const Text('Check'),
                     ),
                   ),
                 ],

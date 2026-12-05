@@ -5,9 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'core/providers/app_providers.dart';
 import 'core/theme/vaulta_theme.dart';
 import 'data/services/cloud_sync_service.dart';
-import 'presentation/navigation/vaulta_shell.dart';
-import 'presentation/onboarding/onboarding_screen.dart';
 import 'presentation/settings/app_lock_screen.dart';
+import 'presentation/splash/splash_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -38,7 +37,6 @@ class _VaultaAppState extends ConsumerState<VaultaApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _checkLock();
     _cloudSync = ref.read(cloudSyncServiceProvider);
     Future.microtask(() {
       if (!mounted) return;
@@ -168,8 +166,6 @@ class _VaultaAppState extends ConsumerState<VaultaApp>
   @override
   Widget build(BuildContext context) {
     final themeMode = ref.watch(themeModeProvider);
-    final accountsAsync = ref.watch(accountsStreamProvider);
-    final onboardingCompleted = ref.watch(onboardingCompletedProvider);
 
     return MaterialApp(
       title: 'Vaulta',
@@ -177,23 +173,17 @@ class _VaultaAppState extends ConsumerState<VaultaApp>
       theme: VaultaTheme.light(),
       darkTheme: VaultaTheme.dark(),
       themeMode: themeMode,
-      home: _locked == true
-          ? AppLockScreen(
-              biometricEnabled: _biometricEnabled,
-              pinEnabled: _pinEnabled,
-              onUnlocked: () => setState(() => _locked = false),
-            )
-          : accountsAsync.when(
-              loading: () => const Scaffold(
-                body: Center(child: CircularProgressIndicator()),
-              ),
-              error: (err, _) => Scaffold(
-                body: Center(child: Text('Database error: $err')),
-              ),
-              data: (accounts) => (accounts.isEmpty && !onboardingCompleted)
-                  ? const OnboardingScreen()
-                  : const VaultaShell(),
-            ),
+      home: const SplashScreen(),
+      builder: (context, child) {
+        if (_locked == true) {
+          return AppLockScreen(
+            biometricEnabled: _biometricEnabled,
+            pinEnabled: _pinEnabled,
+            onUnlocked: () => setState(() => _locked = false),
+          );
+        }
+        return child ?? const SizedBox.shrink();
+      },
     );
   }
 }

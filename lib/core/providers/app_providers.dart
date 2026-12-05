@@ -7,6 +7,7 @@ import '../../data/repositories/budget_repository.dart';
 import '../../data/repositories/goals_and_splits_repository.dart';
 import '../../data/repositories/recurring_repository.dart';
 import '../../data/repositories/wallet_repository.dart';
+import '../../data/services/app_version_service.dart';
 import '../../data/services/cloud_auth_service.dart';
 import '../../data/services/cloud_sync_service.dart';
 import '../../data/services/gemini_advisor_service.dart';
@@ -66,6 +67,10 @@ final notificationServiceProvider = Provider<NotificationService>((ref) {
 
 final tigrisStorageProvider = Provider<TigrisStorageService>((ref) {
   return TigrisStorageService();
+});
+
+final appVersionServiceProvider = Provider<AppVersionService>((ref) {
+  return AppVersionService();
 });
 
 final receiptStorageProvider = Provider<ReceiptStorageService>((ref) {

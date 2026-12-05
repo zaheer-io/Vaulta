@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vaulta/core/providers/app_providers.dart';
+import 'package:vaulta/data/services/app_version_service.dart';
 import 'package:vaulta/data/services/security_service.dart';
 import 'package:vaulta/domain/entities/account.dart';
 import 'package:vaulta/domain/entities/budget.dart';
@@ -29,9 +30,13 @@ void main() {
         child: const VaultaApp(),
       ),
     );
+    await tester.pump();
+    expect(find.text('100% On-Device Encrypted'), findsOneWidget);
+    expect(find.text('Private & Offline-First'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 1500));
     await tester.pumpAndSettle();
 
-    expect(find.text('Private & Offline-First'), findsOneWidget);
     expect(find.text('Start Using Vaulta'), findsOneWidget);
   });
 
@@ -111,10 +116,14 @@ void main() {
           savingsGoalsStreamProvider
               .overrideWith((ref) => Stream.value(const [])),
           splitIousStreamProvider.overrideWith((ref) => Stream.value(const [])),
+          appVersionServiceProvider.overrideWithValue(
+            AppVersionService(manifestUrl: ''),
+          ),
         ],
         child: const VaultaApp(),
       ),
     );
+    await tester.pump(const Duration(milliseconds: 1500));
     await tester.pumpAndSettle();
 
     // Dashboard displays Total Balance, Budget Left, Income vs Expense chart, and Recent Transactions
@@ -251,8 +260,9 @@ void main() {
         ),
       ),
     );
+    await tester.pump(const Duration(milliseconds: 1500));
     await tester.pumpAndSettle();
-    expect(find.text('Private & Offline-First'), findsOneWidget);
+    expect(find.text('Start Using Vaulta'), findsOneWidget);
   });
 }
 

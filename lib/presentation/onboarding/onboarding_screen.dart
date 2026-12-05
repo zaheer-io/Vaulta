@@ -6,6 +6,8 @@ import '../../core/providers/app_providers.dart';
 import '../../core/router/vaulta_page_route.dart';
 import '../../domain/entities/user_profile.dart';
 import '../auth/cloud_auth_screen.dart';
+import '../navigation/vaulta_shell.dart';
+import '../splash/splash_screen.dart';
 import '../widgets/vaulta_logo.dart';
 
 class _FocusOption {
@@ -90,6 +92,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           );
 
       await ref.read(onboardingCompletedProvider.notifier).markCompleted();
+      if (mounted) {
+        Navigator.of(context).pushAndRemoveUntil(
+          FadePageRoute<void>(page: const VaultaShell()),
+          (_) => false,
+        );
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -135,7 +143,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           children: [
                             Row(
                               children: [
-                                const VaultaLogo(size: 30),
+                                const Hero(
+                                  tag: 'vaulta_logo',
+                                  child: VaultaLogo(size: 30),
+                                ),
                                 const SizedBox(width: 10),
                                 Text(
                                   'Vaulta',
@@ -437,11 +448,30 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           child: TextButton(
                             onPressed: _saving
                                 ? null
-                                : () => Navigator.of(context).push(
+                                : () async {
+                                    final nav = Navigator.of(context);
+                                    final ok = await nav.push<bool>(
                                       VaultaPageRoute(
                                         builder: (_) => const CloudAuthScreen(),
                                       ),
-                                    ),
+                                    );
+                                    if (ok == true && mounted) {
+                                      await ref
+                                          .read(
+                                            onboardingCompletedProvider
+                                                .notifier,
+                                          )
+                                          .markCompleted();
+                                      if (mounted) {
+                                        nav.pushAndRemoveUntil(
+                                          FadePageRoute<void>(
+                                            page: const VaultaShell(),
+                                          ),
+                                          (_) => false,
+                                        );
+                                      }
+                                    }
+                                  },
                             style: TextButton.styleFrom(
                               foregroundColor: mutedColor,
                               padding: const EdgeInsets.symmetric(
