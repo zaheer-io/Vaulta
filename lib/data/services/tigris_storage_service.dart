@@ -145,9 +145,14 @@ class TigrisStorageService {
         );
       }
       await destinationFile.parent.create(recursive: true);
-      final sink = destinationFile.openWrite();
+      final tmpFile = File('${destinationFile.path}.tmp');
+      final sink = tmpFile.openWrite();
       await resp.pipe(sink);
-      return true;
+      if (await tmpFile.exists() && await tmpFile.length() > 0) {
+        await tmpFile.rename(destinationFile.path);
+        return true;
+      }
+      return false;
     } finally {
       client.close(force: true);
     }

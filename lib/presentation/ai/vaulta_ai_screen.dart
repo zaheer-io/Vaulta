@@ -51,6 +51,7 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
   String _activeModel = GeminiAdvisorService.defaultModel;
   bool _loading = false;
   bool _scanningReceipt = false;
+  File? _scanningFile;
   bool _showScrollDown = false;
   bool _inputFocused = false;
   bool _sentInitialPrompt = false;
@@ -520,6 +521,231 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
       VaultaToast.warning(context, 'Please add a wallet first.');
       return;
     }
+    var runOcr = true;
+    if (!GeminiAdvisorService.modelSupportsVision(_activeModel)) {
+      final hasGroqKey =
+          await ref.read(geminiAdvisorServiceProvider).hasGroqApiKey();
+      if (!mounted) return;
+      final decision = await showModalBottomSheet<String>(
+        context: context,
+        backgroundColor: Colors.transparent,
+        useSafeArea: true,
+        builder: (ctx) {
+          final colors = ctx.vaultaColors;
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          final surfaceBg =
+              isDark ? const Color(0xFF0F172A) : const Color(0xFFF9F8F6);
+          final borderCol = isDark
+              ? Colors.white.withValues(alpha: 0.12)
+              : const Color(0xFFE5E7EB);
+          final primaryBtn =
+              isDark ? colors.primaryAccent : const Color(0xFF111827);
+          final activeLabel =
+              GeminiAdvisorService.findModelOption(_activeModel)?.label ??
+                  _activeModel;
+
+          return Container(
+            decoration: BoxDecoration(
+              color: surfaceBg,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(24)),
+              border: Border(top: BorderSide(color: borderCol)),
+            ),
+            padding: const EdgeInsets.fromLTRB(22, 10, 22, 22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: colors.textSecondary.withValues(alpha: 0.32),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Container(
+                      width: 46,
+                      height: 46,
+                      decoration: BoxDecoration(
+                        color: colors.warning.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Icon(
+                        Icons.document_scanner_outlined,
+                        color: colors.warning,
+                        size: 24,
+                      ),
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Vision Model Required for OCR',
+                            style: Theme.of(ctx)
+                                .textTheme
+                                .titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w800),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '$activeLabel is chat-only',
+                            style: Theme.of(ctx)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(color: colors.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.06)
+                        : Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: borderCol),
+                  ),
+                  child: Text(
+                    hasGroqKey
+                        ? 'Switch to Qwen 3.8 27B (Groq Free) or Gemini / GPT-4o Mini to auto-fill shop, items, category, date, time & amount.'
+                        : 'Free OpenRouter endpoints do not support receipt OCR. Switch to Gemini Flash Lite, GPT-4o Mini, or add a free Groq key for Qwen 3.8 27B in AI Settings.',
+                    style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                          color: colors.textSecondary,
+                          height: 1.45,
+                        ),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                if (hasGroqKey) ...[
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: primaryBtn,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                      ),
+                    ),
+                    onPressed: () => Navigator.pop(ctx, 'groq_qwen'),
+                    icon: const Icon(Icons.bolt_rounded, size: 18),
+                    label: const Text(
+                      'Switch to Qwen 3.8 27B (Groq Free)',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ] else ...[
+                  FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: primaryBtn,
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                      ),
+                    ),
+                    onPressed: () => Navigator.pop(ctx, 'gemini'),
+                    icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+                    label: const Text(
+                      'Switch to Gemini 2.5 Flash Lite',
+                      style: TextStyle(
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                if (hasGroqKey) ...[
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 13),
+                      side: BorderSide(color: borderCol),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                      ),
+                    ),
+                    onPressed: () => Navigator.pop(ctx, 'gemini'),
+                    child: Text(
+                      'Switch to Gemini 2.5 Flash Lite',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    side: BorderSide(color: borderCol),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                    ),
+                  ),
+                  onPressed: () => Navigator.pop(ctx, 'gpt4o_mini'),
+                  child: Text(
+                    'Switch to GPT-4o Mini',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, 'no_ocr'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: colors.textSecondary,
+                  ),
+                  child: const Text('Attach Receipt Without OCR'),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+      if (!mounted || decision == null) return;
+      final svc = ref.read(geminiAdvisorServiceProvider);
+      if (decision == 'groq_qwen') {
+        await svc.setActiveProvider(AiApiProvider.groq);
+        await svc.setModel(GeminiAdvisorService.defaultGroqModel);
+        if (mounted) {
+          setState(() => _activeModel = GeminiAdvisorService.defaultGroqModel);
+        }
+      } else if (decision == 'gpt4o_mini') {
+        await svc.setActiveProvider(AiApiProvider.openRouter);
+        await svc.setModel('openai/gpt-4o-mini');
+        if (mounted) setState(() => _activeModel = 'openai/gpt-4o-mini');
+      } else if (decision == 'gemini') {
+        await svc.setActiveProvider(AiApiProvider.openRouter);
+        await svc.setModel(GeminiAdvisorService.defaultModel);
+        if (mounted) {
+          setState(() => _activeModel = GeminiAdvisorService.defaultModel);
+        }
+      } else {
+        runOcr = false;
+      }
+    }
+    if (!mounted) return;
     final choice = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
@@ -598,26 +824,36 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
     }
 
     if (pickedFile == null || !mounted) return;
-    await _processScannedReceipt(pickedFile, categories);
+    await _processScannedReceipt(pickedFile, categories, runOcr: runOcr);
   }
 
   Future<void> _processScannedReceipt(
     File file,
-    List<CategoryEntity> categories,
-  ) async {
-    setState(() => _scanningReceipt = true);
-    VaultaToast.info(context, 'Reading receipt with AI...');
+    List<CategoryEntity> categories, {
+    bool runOcr = true,
+  }) async {
     ReceiptExtractionResult? extracted;
-    try {
-      final expenseCats = categories
-          .where((c) => c.type == 'expense')
-          .map((c) => c.name)
-          .toList();
-      extracted = await ref
-          .read(geminiAdvisorServiceProvider)
-          .extractReceiptDetails(file, categoryNames: expenseCats);
-    } finally {
-      if (mounted) setState(() => _scanningReceipt = false);
+    if (runOcr) {
+      setState(() {
+        _scanningReceipt = true;
+        _scanningFile = file;
+      });
+      try {
+        final expenseCats = categories
+            .where((c) => c.type == 'expense')
+            .map((c) => c.name)
+            .toList();
+        extracted = await ref
+            .read(geminiAdvisorServiceProvider)
+            .extractReceiptDetails(file, categoryNames: expenseCats);
+      } finally {
+        if (mounted) {
+          setState(() {
+            _scanningReceipt = false;
+            _scanningFile = null;
+          });
+        }
+      }
     }
     if (!mounted) return;
     await Navigator.of(context).push(
@@ -631,11 +867,148 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
     );
   }
 
+  Widget _buildModelOptionTile(
+    BuildContext ctx, {
+    required AiModelOption model,
+    required bool selected,
+    required bool isDark,
+    required VaultaColors colors,
+    required VoidCallback onTap,
+    bool isRecommended = false,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          decoration: BoxDecoration(
+            color: selected
+                ? colors.primaryAccent.withValues(alpha: 0.10)
+                : (isDark ? const Color(0xFF1E293B) : const Color(0xFFF8FAFC))
+                    .withValues(alpha: 0.72),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: selected
+                  ? colors.primaryAccent.withValues(alpha: 0.65)
+                  : colors.glassBorder.withValues(alpha: 0.35),
+              width: selected ? 1.4 : 1.0,
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: colors.primaryAccent.withValues(alpha: 0.12),
+                ),
+                child: Center(
+                  child: Text(
+                    model.provider.substring(0, 1),
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: colors.primaryAccent,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            model.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(ctx)
+                                .textTheme
+                                .titleSmall
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                        if (isRecommended) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.income.withValues(alpha: 0.14),
+                              borderRadius:
+                                  BorderRadius.circular(VaultaRadii.pill),
+                            ),
+                            child: Text(
+                              'Best',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w800,
+                                color: colors.income,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    Text(
+                      '${model.provider} • ${model.badge}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(ctx)
+                          .textTheme
+                          .labelSmall
+                          ?.copyWith(color: colors.textSecondary),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: (model.supportsVision
+                          ? colors.primaryAccent
+                          : colors.textSecondary)
+                      .withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                ),
+                child: Text(
+                  model.supportsVision ? 'OCR ✦' : 'Chat',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: model.supportsVision
+                        ? colors.primaryAccent
+                        : colors.textSecondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Future<void> _openSettingsSheet() async {
     final service = ref.read(geminiAdvisorServiceProvider);
-    final hasCustom = await service.hasCustomApiKey();
-    final currentKey = await service.getApiKey();
+    final hasCustomOpenRouter = await service.hasCustomApiKey();
+    final currentOpenRouterKey = await service.getApiKey();
+    final hasCustomGroq = await service.hasGroqApiKey();
+    final currentGroqKey = await service.getGroqApiKey();
     var selectedModel = await service.getModel();
+    var selectedProvider =
+        GeminiAdvisorService.findModelOption(selectedModel)?.apiProvider ??
+            await service.getActiveProvider();
     var selectedStyle = await service.getResponseStyle();
     if (!mounted) return;
 
@@ -644,8 +1017,11 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
       (sum, m) => sum + (m.totalTokens ?? 0),
     );
 
-    final keyController = TextEditingController(
-      text: hasCustom ? currentKey : '',
+    final openRouterKeyController = TextEditingController(
+      text: hasCustomOpenRouter ? currentOpenRouterKey : '',
+    );
+    final groqKeyController = TextEditingController(
+      text: hasCustomGroq ? currentGroqKey : '',
     );
     final customModelController = TextEditingController(
       text: GeminiAdvisorService.findModelOption(selectedModel) == null
@@ -654,7 +1030,10 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
     );
 
     var obscureKey = true;
-    final hasAnyKey = currentKey.trim().isNotEmpty;
+    var showFreeModelsTab =
+        GeminiAdvisorService.findModelOption(selectedModel)?.isFree ?? false;
+    final hasOpenRouterKey = currentOpenRouterKey.trim().isNotEmpty;
+    final hasGroqKey = currentGroqKey.trim().isNotEmpty;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final colors = context.vaultaColors;
 
@@ -663,477 +1042,713 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocalState) => Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.of(ctx).viewInsets.bottom,
-          ),
-          child: ClipRRect(
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-              child: Container(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-                constraints: BoxConstraints(
-                  maxHeight: MediaQuery.of(ctx).size.height * 0.88,
-                ),
-                decoration: BoxDecoration(
-                  color: (isDark ? const Color(0xFF0F172A) : Colors.white)
-                      .withValues(alpha: 0.90),
-                  borderRadius:
-                      const BorderRadius.vertical(top: Radius.circular(28)),
-                  border: Border(
-                    top: BorderSide(
-                      color: colors.glassBorder.withValues(alpha: 0.5),
+        builder: (ctx, setLocalState) {
+          final isGroq = selectedProvider == AiApiProvider.groq;
+          final activeKeyConnected = isGroq ? hasGroqKey : hasOpenRouterKey;
+          final activeKeyCustom = isGroq ? hasCustomGroq : hasCustomOpenRouter;
+          final activeKeyController =
+              isGroq ? groqKeyController : openRouterKeyController;
+
+          return Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.of(ctx).viewInsets.bottom,
+            ),
+            child: ClipRRect(
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(28)),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                  constraints: BoxConstraints(
+                    maxHeight: MediaQuery.of(ctx).size.height * 0.90,
+                  ),
+                  decoration: BoxDecoration(
+                    color: (isDark ? const Color(0xFF0F172A) : Colors.white)
+                        .withValues(alpha: 0.92),
+                    borderRadius:
+                        const BorderRadius.vertical(top: Radius.circular(28)),
+                    border: Border(
+                      top: BorderSide(
+                        color: colors.glassBorder.withValues(alpha: 0.5),
+                      ),
                     ),
                   ),
-                ),
-                child: SafeArea(
-                  top: false,
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Center(
-                          child: Container(
-                            width: 38,
-                            height: 4,
-                            decoration: BoxDecoration(
-                              color: colors.glassBorder.withValues(alpha: 0.6),
-                              borderRadius: BorderRadius.circular(2),
+                  child: SafeArea(
+                    top: false,
+                    child: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Center(
+                            child: Container(
+                              width: 38,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color:
+                                    colors.glassBorder.withValues(alpha: 0.6),
+                                borderRadius: BorderRadius.circular(2),
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 14),
-                        Row(
-                          children: [
-                            Container(
-                              width: 36,
-                              height: 36,
-                              decoration: const BoxDecoration(
-                                shape: BoxShape.circle,
-                                gradient: LinearGradient(
-                                  colors: [
-                                    Color(0xFF1E293B),
-                                    Color(0xFF2563EB),
-                                  ],
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
+                          const SizedBox(height: 14),
+                          Row(
+                            children: [
+                              Container(
+                                width: 36,
+                                height: 36,
+                                decoration: const BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: LinearGradient(
+                                    colors: [
+                                      Color(0xFF1E293B),
+                                      Color(0xFF2563EB),
+                                    ],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  ),
+                                ),
+                                child: const Icon(
+                                  Icons.auto_awesome_rounded,
+                                  color: Colors.white,
+                                  size: 18,
                                 ),
                               ),
-                              child: const Icon(
-                                Icons.auto_awesome_rounded,
-                                color: Colors.white,
-                                size: 18,
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Vaulta AI Settings',
+                                      style: Theme.of(ctx)
+                                          .textTheme
+                                          .titleMedium
+                                          ?.copyWith(
+                                              fontWeight: FontWeight.w800),
+                                    ),
+                                    Text(
+                                      sessionTokens > 0
+                                          ? 'Session usage: ~$sessionTokens tokens'
+                                          : 'OpenRouter & Groq models',
+                                      style: Theme.of(ctx)
+                                          .textTheme
+                                          .labelSmall
+                                          ?.copyWith(
+                                              color: colors.textSecondary),
+                                    ),
+                                  ],
+                                ),
                               ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () => Navigator.pop(ctx, 'cancel'),
+                                icon: const Icon(Icons.close_rounded),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+
+                          // 1. AI Provider Switcher (OpenRouter / Groq Free)
+                          Text(
+                            'AI Provider',
+                            style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
+                                  color: colors.textSecondary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          ),
+                          const SizedBox(height: 8),
+                          Container(
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: (isDark
+                                      ? const Color(0xFF1E293B)
+                                      : const Color(0xFFF1F5F9))
+                                  .withValues(alpha: 0.9),
+                              borderRadius: BorderRadius.circular(14),
                             ),
-                            const SizedBox(width: 12),
-                            Expanded(
+                            child: Row(
+                              children: [
+                                for (final p in [
+                                  (
+                                    provider: AiApiProvider.openRouter,
+                                    label: 'OpenRouter',
+                                    tag: hasOpenRouterKey ? 'Ready' : null,
+                                  ),
+                                  (
+                                    provider: AiApiProvider.groq,
+                                    label: 'Groq',
+                                    tag: 'FREE',
+                                  ),
+                                ])
+                                  Expanded(
+                                    child: GestureDetector(
+                                      onTap: () {
+                                        if (selectedProvider == p.provider) {
+                                          return;
+                                        }
+                                        setLocalState(() {
+                                          selectedProvider = p.provider;
+                                          customModelController.clear();
+                                          if (p.provider ==
+                                              AiApiProvider.groq) {
+                                            final opt = GeminiAdvisorService
+                                                .findModelOption(selectedModel);
+                                            if (opt?.apiProvider !=
+                                                AiApiProvider.groq) {
+                                              selectedModel =
+                                                  GeminiAdvisorService
+                                                      .defaultGroqModel;
+                                            }
+                                          } else {
+                                            final opt = GeminiAdvisorService
+                                                .findModelOption(selectedModel);
+                                            if (opt?.apiProvider !=
+                                                AiApiProvider.openRouter) {
+                                              selectedModel = showFreeModelsTab
+                                                  ? 'openrouter/free'
+                                                  : GeminiAdvisorService
+                                                      .defaultModel;
+                                            }
+                                          }
+                                        });
+                                      },
+                                      child: AnimatedContainer(
+                                        duration:
+                                            const Duration(milliseconds: 180),
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 10,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: selectedProvider == p.provider
+                                              ? (isDark
+                                                  ? colors.primaryAccent
+                                                  : const Color(0xFF111827))
+                                              : Colors.transparent,
+                                          borderRadius:
+                                              BorderRadius.circular(11),
+                                        ),
+                                        child: Row(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            Text(
+                                              p.label,
+                                              style: TextStyle(
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w700,
+                                                color: selectedProvider ==
+                                                        p.provider
+                                                    ? Colors.white
+                                                    : colors.textSecondary,
+                                              ),
+                                            ),
+                                            if (p.tag != null) ...[
+                                              const SizedBox(width: 6),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                  horizontal: 6,
+                                                  vertical: 2,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: (p.provider ==
+                                                              AiApiProvider.groq
+                                                          ? colors.income
+                                                          : colors.primaryAccent)
+                                                      .withValues(
+                                                    alpha: selectedProvider ==
+                                                            p.provider
+                                                        ? 0.25
+                                                        : 0.14,
+                                                  ),
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                    VaultaRadii.pill,
+                                                  ),
+                                                ),
+                                                child: Text(
+                                                  p.tag!,
+                                                  style: TextStyle(
+                                                    fontSize: 9.5,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: selectedProvider ==
+                                                            p.provider
+                                                        ? Colors.white
+                                                        : (p.provider ==
+                                                                AiApiProvider
+                                                                    .groq
+                                                            ? colors.income
+                                                            : colors
+                                                                .primaryAccent),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+
+                          // 2. Contextual API Key Card (OpenRouter or Groq)
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 200),
+                            child: Container(
+                              key: ValueKey(selectedProvider),
+                              padding: const EdgeInsets.all(14),
+                              decoration: BoxDecoration(
+                                color: (isDark
+                                        ? const Color(0xFF1E293B)
+                                        : const Color(0xFFF8FAFC))
+                                    .withValues(alpha: 0.85),
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(
+                                  color: activeKeyConnected
+                                      ? colors.glassBorder
+                                          .withValues(alpha: 0.4)
+                                      : colors.warning.withValues(alpha: 0.5),
+                                ),
+                              ),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    'Vaulta AI Settings',
-                                    style: Theme.of(ctx)
-                                        .textTheme
-                                        .titleMedium
-                                        ?.copyWith(fontWeight: FontWeight.w800),
-                                  ),
-                                  Text(
-                                    sessionTokens > 0
-                                        ? 'Session usage: ~$sessionTokens tokens'
-                                        : 'OpenRouter models & preferences',
-                                    style: Theme.of(ctx)
-                                        .textTheme
-                                        .labelSmall
-                                        ?.copyWith(color: colors.textSecondary),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              visualDensity: VisualDensity.compact,
-                              onPressed: () => Navigator.pop(ctx, 'cancel'),
-                              icon: const Icon(Icons.close_rounded),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 16),
-
-                        // 1. OpenRouter API Key Card
-                        Container(
-                          padding: const EdgeInsets.all(14),
-                          decoration: BoxDecoration(
-                            color: (isDark
-                                    ? const Color(0xFF1E293B)
-                                    : const Color(0xFFF8FAFC))
-                                .withValues(alpha: 0.85),
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(
-                              color: hasAnyKey
-                                  ? colors.glassBorder.withValues(alpha: 0.4)
-                                  : colors.warning.withValues(alpha: 0.5),
-                            ),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Icon(
-                                    Icons.key_rounded,
-                                    size: 16,
-                                    color: hasAnyKey
-                                        ? colors.income
-                                        : colors.warning,
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Text(
-                                    'OpenRouter API Key',
-                                    style: Theme.of(ctx)
-                                        .textTheme
-                                        .labelLarge
-                                        ?.copyWith(fontWeight: FontWeight.w700),
-                                  ),
-                                  const Spacer(),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: (hasAnyKey
-                                              ? colors.income
-                                              : colors.warning)
-                                          .withValues(alpha: 0.14),
-                                      borderRadius: BorderRadius.circular(
-                                        VaultaRadii.pill,
-                                      ),
-                                    ),
-                                    child: Text(
-                                      hasAnyKey ? 'Connected' : 'Not Set',
-                                      style: TextStyle(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w700,
-                                        color: hasAnyKey
+                                  Row(
+                                    children: [
+                                      Icon(
+                                        Icons.key_rounded,
+                                        size: 16,
+                                        color: activeKeyConnected
                                             ? colors.income
                                             : colors.warning,
                                       ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 10),
-                              TextField(
-                                controller: keyController,
-                                obscureText: obscureKey,
-                                style: const TextStyle(fontSize: 13.5),
-                                decoration: InputDecoration(
-                                  hintText: 'Paste sk-or-v1-... key',
-                                  isDense: true,
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 11,
-                                  ),
-                                  border: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    borderSide: BorderSide(
-                                      color: colors.glassBorder
-                                          .withValues(alpha: 0.4),
-                                    ),
-                                  ),
-                                  enabledBorder: OutlineInputBorder(
-                                    borderRadius: BorderRadius.circular(12),
-                                    borderSide: BorderSide(
-                                      color: colors.glassBorder
-                                          .withValues(alpha: 0.4),
-                                    ),
-                                  ),
-                                  suffixIcon: IconButton(
-                                    icon: Icon(
-                                      obscureKey
-                                          ? Icons.visibility_rounded
-                                          : Icons.visibility_off_rounded,
-                                      size: 18,
-                                    ),
-                                    onPressed: () => setLocalState(
-                                      () => obscureKey = !obscureKey,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              if (hasCustom) ...[
-                                const SizedBox(height: 4),
-                                Align(
-                                  alignment: Alignment.centerRight,
-                                  child: TextButton.icon(
-                                    onPressed: () =>
-                                        Navigator.pop(ctx, 'reset_key'),
-                                    icon: const Icon(
-                                      Icons.delete_outline_rounded,
-                                      size: 15,
-                                    ),
-                                    label: const Text('Remove Saved Key'),
-                                    style: TextButton.styleFrom(
-                                      foregroundColor: colors.danger,
-                                      visualDensity: VisualDensity.compact,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 18),
-
-                        // 2. Response Style Toggle
-                        Text(
-                          'Response Style',
-                          style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
-                                color: colors.textSecondary,
-                                fontWeight: FontWeight.w700,
-                              ),
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Expanded(
-                              child: _StyleOptionPill(
-                                icon: Icons.bolt_rounded,
-                                title: 'Concise',
-                                subtitle: 'Low credit',
-                                selected:
-                                    selectedStyle == AiResponseStyle.concise,
-                                onTap: () => setLocalState(
-                                  () => selectedStyle = AiResponseStyle.concise,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: _StyleOptionPill(
-                                icon: Icons.notes_rounded,
-                                title: 'Detailed',
-                                subtitle: 'Full breakdown',
-                                selected:
-                                    selectedStyle == AiResponseStyle.detailed,
-                                onTap: () => setLocalState(
-                                  () =>
-                                      selectedStyle = AiResponseStyle.detailed,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 18),
-
-                        // 3. Model Selector
-                        Text(
-                          'Model',
-                          style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
-                                color: colors.textSecondary,
-                                fontWeight: FontWeight.w700,
-                              ),
-                        ),
-                        const SizedBox(height: 8),
-                        for (final m in GeminiAdvisorService.modelCatalog)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(16),
-                              onTap: () {
-                                customModelController.clear();
-                                setLocalState(() => selectedModel = m.id);
-                              },
-                              child: AnimatedContainer(
-                                duration: const Duration(milliseconds: 160),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 11,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: selectedModel == m.id
-                                      ? colors.primaryAccent
-                                          .withValues(alpha: 0.10)
-                                      : (isDark
-                                              ? const Color(0xFF1E293B)
-                                              : const Color(0xFFF8FAFC))
-                                          .withValues(alpha: 0.72),
-                                  borderRadius: BorderRadius.circular(16),
-                                  border: Border.all(
-                                    color: selectedModel == m.id
-                                        ? colors.primaryAccent
-                                            .withValues(alpha: 0.65)
-                                        : colors.glassBorder
-                                            .withValues(alpha: 0.35),
-                                    width: selectedModel == m.id ? 1.4 : 1.0,
-                                  ),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 30,
-                                      height: 30,
-                                      decoration: BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: colors.primaryAccent
-                                            .withValues(alpha: 0.12),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        isGroq
+                                            ? 'Groq API Key'
+                                            : 'OpenRouter API Key',
+                                        style: Theme.of(ctx)
+                                            .textTheme
+                                            .labelLarge
+                                            ?.copyWith(
+                                                fontWeight: FontWeight.w700),
                                       ),
-                                      child: Center(
+                                      const Spacer(),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: (activeKeyConnected
+                                                  ? colors.income
+                                                  : colors.warning)
+                                              .withValues(alpha: 0.14),
+                                          borderRadius: BorderRadius.circular(
+                                            VaultaRadii.pill,
+                                          ),
+                                        ),
                                         child: Text(
-                                          m.provider.substring(0, 1),
+                                          activeKeyConnected
+                                              ? 'Connected'
+                                              : 'Not Set',
                                           style: TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w800,
-                                            color: colors.primaryAccent,
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: activeKeyConnected
+                                                ? colors.income
+                                                : colors.warning,
                                           ),
                                         ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 11),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            m.label,
-                                            style: Theme.of(ctx)
-                                                .textTheme
-                                                .titleSmall
-                                                ?.copyWith(
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                          ),
-                                          Text(
-                                            '${m.provider} • ${m.id}',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: Theme.of(ctx)
-                                                .textTheme
-                                                .labelSmall
-                                                ?.copyWith(
-                                                  color: colors.textSecondary,
-                                                ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 3,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: colors.primaryAccent
-                                            .withValues(alpha: 0.12),
-                                        borderRadius: BorderRadius.circular(
-                                          VaultaRadii.pill,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        m.badge,
-                                        style: TextStyle(
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: colors.primaryAccent,
-                                        ),
-                                      ),
-                                    ),
-                                    if (selectedModel == m.id) ...[
-                                      const SizedBox(width: 8),
-                                      Icon(
-                                        Icons.check_circle_rounded,
-                                        size: 18,
-                                        color: colors.primaryAccent,
                                       ),
                                     ],
+                                  ),
+                                  const SizedBox(height: 10),
+                                  TextField(
+                                    controller: activeKeyController,
+                                    obscureText: obscureKey,
+                                    style: const TextStyle(fontSize: 13.5),
+                                    decoration: InputDecoration(
+                                      hintText: isGroq
+                                          ? 'Paste gsk_... key'
+                                          : 'Paste sk-or-v1-... key',
+                                      isDense: true,
+                                      contentPadding:
+                                          const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 11,
+                                      ),
+                                      border: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                        borderSide: BorderSide(
+                                          color: colors.glassBorder
+                                              .withValues(alpha: 0.4),
+                                        ),
+                                      ),
+                                      enabledBorder: OutlineInputBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                        borderSide: BorderSide(
+                                          color: colors.glassBorder
+                                              .withValues(alpha: 0.4),
+                                        ),
+                                      ),
+                                      suffixIcon: IconButton(
+                                        icon: Icon(
+                                          obscureKey
+                                              ? Icons.visibility_rounded
+                                              : Icons.visibility_off_rounded,
+                                          size: 18,
+                                        ),
+                                        onPressed: () => setLocalState(
+                                          () => obscureKey = !obscureKey,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  if (isGroq) ...[
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      'Free API at console.groq.com • No credit card needed',
+                                      style: Theme.of(ctx)
+                                          .textTheme
+                                          .labelSmall
+                                          ?.copyWith(
+                                              color: colors.textSecondary),
+                                    ),
                                   ],
-                                ),
+                                  if (activeKeyCustom) ...[
+                                    const SizedBox(height: 4),
+                                    Align(
+                                      alignment: Alignment.centerRight,
+                                      child: TextButton.icon(
+                                        onPressed: () => Navigator.pop(
+                                          ctx,
+                                          isGroq
+                                              ? 'reset_groq_key'
+                                              : 'reset_key',
+                                        ),
+                                        icon: const Icon(
+                                          Icons.delete_outline_rounded,
+                                          size: 15,
+                                        ),
+                                        label: const Text('Remove Saved Key'),
+                                        style: TextButton.styleFrom(
+                                          foregroundColor: colors.danger,
+                                          visualDensity: VisualDensity.compact,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
                               ),
                             ),
                           ),
-                        const SizedBox(height: 4),
-                        TextField(
-                          controller: customModelController,
-                          style: const TextStyle(fontSize: 13.5),
-                          decoration: InputDecoration(
-                            labelText: 'Custom OpenRouter Model ID',
-                            hintText: 'e.g. anthropic/claude-3.5-haiku',
-                            isDense: true,
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 12,
-                            ),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(14),
-                              borderSide: BorderSide(
-                                color:
-                                    colors.glassBorder.withValues(alpha: 0.4),
-                              ),
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(14),
-                              borderSide: BorderSide(
-                                color:
-                                    colors.glassBorder.withValues(alpha: 0.4),
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 18),
+                          const SizedBox(height: 18),
 
-                        // Save CTA
-                        SizedBox(
-                          width: double.infinity,
-                          child: GestureDetector(
-                            onTap: () => Navigator.pop(ctx, 'save'),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              decoration: BoxDecoration(
-                                gradient: const LinearGradient(
-                                  colors: [
-                                    Color(0xFF1E293B),
-                                    Color(0xFF2563EB),
-                                  ],
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
+                          // 3. Response Style Toggle
+                          Text(
+                            'Response Style',
+                            style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
+                                  color: colors.textSecondary,
+                                  fontWeight: FontWeight.w700,
                                 ),
-                                borderRadius:
-                                    BorderRadius.circular(VaultaRadii.pill),
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _StyleOptionPill(
+                                  icon: Icons.bolt_rounded,
+                                  title: 'Concise',
+                                  subtitle: 'Low credit',
+                                  selected:
+                                      selectedStyle == AiResponseStyle.concise,
+                                  onTap: () => setLocalState(
+                                    () =>
+                                        selectedStyle = AiResponseStyle.concise,
+                                  ),
+                                ),
                               ),
-                              child: const Center(
-                                child: Text(
-                                  'Save Settings',
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 14.5,
-                                    fontWeight: FontWeight.w700,
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: _StyleOptionPill(
+                                  icon: Icons.notes_rounded,
+                                  title: 'Detailed',
+                                  subtitle: 'Full breakdown',
+                                  selected:
+                                      selectedStyle == AiResponseStyle.detailed,
+                                  onTap: () => setLocalState(
+                                    () => selectedStyle =
+                                        AiResponseStyle.detailed,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 18),
+
+                          // 4. Easy-Access Model Selector
+                          Text(
+                            isGroq ? 'Groq Models (Free)' : 'OpenRouter Models',
+                            style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
+                                  color: colors.textSecondary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          ),
+                          const SizedBox(height: 8),
+                          AnimatedSize(
+                            duration: const Duration(milliseconds: 220),
+                            curve: Curves.easeOutCubic,
+                            alignment: Alignment.topCenter,
+                            child: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 200),
+                              switchInCurve: Curves.easeOutCubic,
+                              switchOutCurve: Curves.easeInCubic,
+                              transitionBuilder: (child, anim) =>
+                                  FadeTransition(opacity: anim, child: child),
+                              child: isGroq
+                                  ? Column(
+                                      key: const ValueKey('groq_models'),
+                                      children: [
+                                        for (final m
+                                            in GeminiAdvisorService.groqModels)
+                                          _buildModelOptionTile(
+                                            ctx,
+                                            model: m,
+                                            selected: selectedModel == m.id,
+                                            isDark: isDark,
+                                            colors: colors,
+                                            isRecommended: m.supportsVision,
+                                            onTap: () {
+                                              customModelController.clear();
+                                              setLocalState(
+                                                () => selectedModel = m.id,
+                                              );
+                                            },
+                                          ),
+                                      ],
+                                    )
+                                  : Column(
+                                      key: const ValueKey('openrouter_models'),
+                                      children: [
+                                        Container(
+                                          padding: const EdgeInsets.all(4),
+                                          decoration: BoxDecoration(
+                                            color: (isDark
+                                                    ? const Color(0xFF1E293B)
+                                                    : const Color(0xFFF1F5F9))
+                                                .withValues(alpha: 0.9),
+                                            borderRadius:
+                                                BorderRadius.circular(14),
+                                          ),
+                                          child: Row(
+                                            children: [
+                                              for (final tab in [
+                                                (
+                                                  label: 'Paid Models (OCR)',
+                                                  isFree: false
+                                                ),
+                                                (
+                                                  label: 'Free Models',
+                                                  isFree: true
+                                                ),
+                                              ])
+                                                Expanded(
+                                                  child: GestureDetector(
+                                                    onTap: () => setLocalState(
+                                                      () => showFreeModelsTab =
+                                                          tab.isFree,
+                                                    ),
+                                                    child: AnimatedContainer(
+                                                      duration: const Duration(
+                                                        milliseconds: 160,
+                                                      ),
+                                                      padding: const EdgeInsets
+                                                          .symmetric(
+                                                        vertical: 9,
+                                                      ),
+                                                      decoration: BoxDecoration(
+                                                        color: showFreeModelsTab ==
+                                                                tab.isFree
+                                                            ? (isDark
+                                                                ? colors
+                                                                    .primaryAccent
+                                                                : const Color(
+                                                                    0xFF111827))
+                                                            : Colors
+                                                                .transparent,
+                                                        borderRadius:
+                                                            BorderRadius
+                                                                .circular(11),
+                                                      ),
+                                                      alignment:
+                                                          Alignment.center,
+                                                      child: Text(
+                                                        tab.label,
+                                                        style: TextStyle(
+                                                          fontSize: 12.5,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                          color:
+                                                              showFreeModelsTab ==
+                                                                      tab.isFree
+                                                                  ? Colors.white
+                                                                  : colors
+                                                                      .textSecondary,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(height: 10),
+                                        AnimatedSize(
+                                          duration:
+                                              const Duration(milliseconds: 220),
+                                          curve: Curves.easeOutCubic,
+                                          alignment: Alignment.topCenter,
+                                          child: AnimatedSwitcher(
+                                            duration: const Duration(
+                                                milliseconds: 200),
+                                            switchInCurve: Curves.easeOutCubic,
+                                            switchOutCurve: Curves.easeInCubic,
+                                            transitionBuilder: (child, anim) =>
+                                                FadeTransition(
+                                              opacity: anim,
+                                              child: child,
+                                            ),
+                                            child: Column(
+                                              key: ValueKey(showFreeModelsTab),
+                                              children: [
+                                                for (final m in (showFreeModelsTab
+                                                    ? GeminiAdvisorService
+                                                        .freeModels
+                                                    : GeminiAdvisorService
+                                                        .paidModels))
+                                                  _buildModelOptionTile(
+                                                    ctx,
+                                                    model: m,
+                                                    selected:
+                                                        selectedModel == m.id,
+                                                    isDark: isDark,
+                                                    colors: colors,
+                                                    isRecommended: m.id ==
+                                                        GeminiAdvisorService
+                                                            .defaultModel,
+                                                    onTap: () {
+                                                      customModelController
+                                                          .clear();
+                                                      setLocalState(
+                                                        () => selectedModel =
+                                                            m.id,
+                                                      );
+                                                    },
+                                                  ),
+                                              ],
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: customModelController,
+                            style: const TextStyle(fontSize: 13.5),
+                            decoration: InputDecoration(
+                              labelText: isGroq
+                                  ? 'Custom Groq Model ID'
+                                  : 'Custom OpenRouter Model ID',
+                              hintText: isGroq
+                                  ? 'e.g. llama-3.3-70b-versatile'
+                                  : 'e.g. anthropic/claude-3.5-haiku',
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 12,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                borderSide: BorderSide(
+                                  color:
+                                      colors.glassBorder.withValues(alpha: 0.4),
+                                ),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(14),
+                                borderSide: BorderSide(
+                                  color:
+                                      colors.glassBorder.withValues(alpha: 0.4),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 18),
+
+                          // Save CTA
+                          SizedBox(
+                            width: double.infinity,
+                            child: GestureDetector(
+                              onTap: () => Navigator.pop(ctx, 'save'),
+                              child: Container(
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 14),
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    colors: [
+                                      Color(0xFF1E293B),
+                                      Color(0xFF2563EB),
+                                    ],
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                  ),
+                                  borderRadius:
+                                      BorderRadius.circular(VaultaRadii.pill),
+                                ),
+                                child: const Center(
+                                  child: Text(
+                                    'Save Settings',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
 
     if (action == 'save') {
       final customModel = customModelController.text.trim();
       final finalModel = customModel.isNotEmpty ? customModel : selectedModel;
+      await service.setActiveProvider(selectedProvider);
       await service.setModel(finalModel);
       await service.setResponseStyle(selectedStyle);
-      if (keyController.text.trim().isNotEmpty) {
-        await service.setCustomApiKey(keyController.text);
+      if (openRouterKeyController.text.trim().isNotEmpty) {
+        await service.setCustomApiKey(openRouterKeyController.text);
+      }
+      if (groqKeyController.text.trim().isNotEmpty) {
+        await service.setGroqApiKey(groqKeyController.text);
       }
       if (mounted) {
         setState(() {
@@ -1144,10 +1759,16 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
     } else if (action == 'reset_key') {
       await service.setCustomApiKey(null);
       if (mounted) {
-        VaultaToast.show(context, 'Reverted to default OpenRouter key.');
+        VaultaToast.show(context, 'Removed saved OpenRouter key.');
+      }
+    } else if (action == 'reset_groq_key') {
+      await service.setGroqApiKey(null);
+      if (mounted) {
+        VaultaToast.show(context, 'Removed saved Groq key.');
       }
     }
-    keyController.dispose();
+    openRouterKeyController.dispose();
+    groqKeyController.dispose();
     customModelController.dispose();
   }
 
@@ -1374,6 +1995,13 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
                             ),
                           ),
                         ),
+                      ),
+                    ),
+                  if (_scanningReceipt && _scanningFile != null)
+                    Positioned.fill(
+                      child: _ReceiptScanningOverlay(
+                        file: _scanningFile!,
+                        pulseAnimation: _pulseCtrl,
                       ),
                     ),
                 ],
@@ -2508,6 +3136,123 @@ class _StyleOptionPill extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+
+class _ReceiptScanningOverlay extends StatelessWidget {
+  const _ReceiptScanningOverlay({
+    required this.file,
+    required this.pulseAnimation,
+  });
+
+  final File file;
+  final Animation<double> pulseAnimation;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.vaultaColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cardBg = isDark ? const Color(0xFF0F172A) : Colors.white;
+    final borderCol = isDark
+        ? Colors.white.withValues(alpha: 0.14)
+        : const Color(0xFFE5E7EB);
+
+    return BackdropFilter(
+      filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+      child: Container(
+        color: Colors.black.withValues(alpha: 0.36),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.all(28),
+        child: Container(
+          width: double.infinity,
+          constraints: const BoxConstraints(maxWidth: 320),
+          padding: const EdgeInsets.all(22),
+          decoration: BoxDecoration(
+            color: cardBg,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: borderCol),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.18),
+                blurRadius: 28,
+                offset: const Offset(0, 12),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AnimatedBuilder(
+                animation: pulseAnimation,
+                builder: (_, child) {
+                  final scale = 0.96 + (0.06 * pulseAnimation.value);
+                  return Transform.scale(scale: scale, child: child);
+                },
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(16),
+                      child: Image.file(
+                        file,
+                        width: 112,
+                        height: 132,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                    Container(
+                      width: 112,
+                      height: 132,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        color: colors.primaryAccent.withValues(alpha: 0.22),
+                        border: Border.all(
+                          color: colors.primaryAccent,
+                          width: 2,
+                        ),
+                      ),
+                      child: const Center(
+                        child: Icon(
+                          Icons.document_scanner_rounded,
+                          color: Colors.white,
+                          size: 34,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                'Scanning Receipt with AI...',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Extracting shop, items, category, date, time & total',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: colors.textSecondary,
+                    ),
+              ),
+              const SizedBox(height: 16),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(6),
+                child: LinearProgressIndicator(
+                  minHeight: 5,
+                  color: colors.primaryAccent,
+                  backgroundColor: colors.primaryAccent.withValues(alpha: 0.14),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

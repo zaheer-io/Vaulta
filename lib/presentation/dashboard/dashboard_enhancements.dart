@@ -358,108 +358,169 @@ class SavingsGoalsSection extends ConsumerWidget {
             )
           else
             for (final goal in goals) ...[
-              GlassCard(
-                level: GlassSurfaceLevel.standard,
-                padding: const EdgeInsets.all(14),
-                onTap: () => _openGoalSheet(context, ref, existing: goal),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
+              Builder(
+                builder: (context) {
+                  final gColor = Color(goal.colorValue);
+                  final pct = (goal.progress * 100).round();
+                  return GlassCard(
+                    level: GlassSurfaceLevel.standard,
+                    padding: const EdgeInsets.all(16),
+                    onTap: () => _openGoalSheet(context, ref, existing: goal),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
-                          width: 34,
-                          height: 34,
-                          decoration: BoxDecoration(
-                            color: Color(goal.colorValue).withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Icon(
-                            Icons.flag_rounded,
-                            color: Color(goal.colorValue),
-                            size: 18,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                goal.name,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleSmall
-                                    ?.copyWith(fontWeight: FontWeight.w800),
+                        Row(
+                          children: [
+                            Container(
+                              width: 40,
+                              height: 40,
+                              decoration: BoxDecoration(
+                                color: gColor.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(12),
                               ),
-                              if (goal.targetDate != null)
-                                Text(
-                                  'Target ${DateFormat('dd MMM yyyy').format(goal.targetDate!)}',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .labelSmall
-                                      ?.copyWith(color: colors.textSecondary),
+                              child: Icon(
+                                goal.isCompleted
+                                    ? Icons.check_circle_rounded
+                                    : Icons.flag_rounded,
+                                color: gColor,
+                                size: 20,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    goal.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleSmall
+                                        ?.copyWith(fontWeight: FontWeight.w800),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    goal.targetDate != null
+                                        ? 'Target ${DateFormat('dd MMM yyyy').format(goal.targetDate!)}'
+                                        : (goal.isCompleted
+                                            ? 'Goal reached!'
+                                            : 'Sinking fund'),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelSmall
+                                        ?.copyWith(color: colors.textSecondary),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: gColor.withValues(alpha: 0.12),
+                                borderRadius:
+                                    BorderRadius.circular(VaultaRadii.pill),
+                              ),
+                              child: Text(
+                                '$pct%',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w800,
+                                  color: gColor,
                                 ),
-                            ],
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            InkWell(
+                              borderRadius:
+                                  BorderRadius.circular(VaultaRadii.pill),
+                              onTap: () =>
+                                  _openContributeDialog(context, ref, goal),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Theme.of(context).brightness ==
+                                          Brightness.dark
+                                      ? Colors.white.withValues(alpha: 0.10)
+                                      : const Color(0xFF111827),
+                                  borderRadius:
+                                      BorderRadius.circular(VaultaRadii.pill),
+                                ),
+                                child: const Text(
+                                  '+ Add',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: 'Delete Goal',
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => ref
+                                  .read(goalsAndSplitsRepositoryProvider)
+                                  .deleteGoal(goal.id),
+                              icon: Icon(
+                                Icons.delete_outline_rounded,
+                                size: 18,
+                                color: colors.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(8),
+                          child: LinearProgressIndicator(
+                            value: goal.progress,
+                            minHeight: 8,
+                            backgroundColor:
+                                colors.textSecondary.withValues(alpha: 0.12),
+                            valueColor: AlwaysStoppedAnimation(gColor),
                           ),
                         ),
-                        TextButton(
-                          onPressed: () =>
-                              _openContributeDialog(context, ref, goal),
-                          child: const Text('+ Add'),
-                        ),
-                        IconButton(
-                          tooltip: 'Delete Goal',
-                          visualDensity: VisualDensity.compact,
-                          onPressed: () => ref
-                              .read(goalsAndSplitsRepositoryProvider)
-                              .deleteGoal(goal.id),
-                          icon: Icon(
-                            Icons.delete_outline_rounded,
-                            size: 18,
-                            color: colors.textSecondary,
-                          ),
+                        const SizedBox(height: 8),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
+                              hideBalances
+                                  ? Money.masked()
+                                  : '${Money.format(goal.savedMinor, trimTrailingZeroDecimals: true)} saved',
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              hideBalances
+                                  ? Money.masked()
+                                  : (goal.isCompleted
+                                      ? 'Completed ✓'
+                                      : '${Money.format(goal.remainingMinor, trimTrailingZeroDecimals: true)} left of ${Money.format(goal.targetMinor, trimTrailingZeroDecimals: true)}'),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: goal.isCompleted
+                                    ? gColor
+                                    : colors.textSecondary,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
-                    const SizedBox(height: 10),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(6),
-                      child: LinearProgressIndicator(
-                        value: goal.progress,
-                        minHeight: 7,
-                        backgroundColor:
-                            colors.textSecondary.withValues(alpha: 0.14),
-                        valueColor:
-                            AlwaysStoppedAnimation(Color(goal.colorValue)),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          hideBalances
-                              ? Money.masked()
-                              : '${Money.format(goal.savedMinor, trimTrailingZeroDecimals: true)} saved',
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        Text(
-                          hideBalances
-                              ? Money.masked()
-                              : 'of ${Money.format(goal.targetMinor, trimTrailingZeroDecimals: true)} (${(goal.progress * 100).toStringAsFixed(0)}%)',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: colors.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
+                  );
+                },
               ),
               const SizedBox(height: 10),
             ],
@@ -890,56 +951,227 @@ class SavingsGoalsSection extends ConsumerWidget {
     SavingsGoal goal,
   ) async {
     final amountCtrl = TextEditingController();
-    await showDialog<void>(
+    final gColor = Color(goal.colorValue);
+    final remRupees = goal.remainingMinor / 100.0;
+
+    await showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Add to ${goal.name}'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextField(
-              controller: amountCtrl,
-              autofocus: true,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(
-                labelText: 'Contribution Amount',
-                prefixText: '₹ ',
-              ),
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      useSafeArea: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final colors = ctx.vaultaColors;
+          final isDark = Theme.of(ctx).brightness == Brightness.dark;
+          final surfaceBg =
+              isDark ? const Color(0xFF0F172A) : const Color(0xFFF9F8F6);
+          final fieldBg =
+              isDark ? Colors.white.withValues(alpha: 0.08) : Colors.white;
+          final borderCol = isDark
+              ? Colors.white.withValues(alpha: 0.12)
+              : const Color(0xFFE5E7EB);
+          final primaryBtn =
+              isDark ? colors.primaryAccent : const Color(0xFF111827);
+          final bottomInset = MediaQuery.viewInsetsOf(ctx).bottom;
+
+          final typed = double.tryParse(amountCtrl.text.trim()) ?? 0;
+          final newSavedMinor = goal.savedMinor + (typed * 100).round();
+          final newPct = goal.targetMinor <= 0
+              ? 0
+              : ((newSavedMinor / goal.targetMinor).clamp(0.0, 1.0) * 100)
+                  .round();
+
+          return Container(
+            decoration: BoxDecoration(
+              color: surfaceBg,
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(24)),
+              border: Border(top: BorderSide(color: borderCol)),
             ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 6,
+            padding: EdgeInsets.fromLTRB(20, 10, 20, 20 + bottomInset),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final quick in [500, 1000, 5000])
-                  ActionChip(
-                    label: Text('+₹$quick'),
-                    onPressed: () {
-                      amountCtrl.text = quick.toString();
-                    },
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: colors.textSecondary.withValues(alpha: 0.32),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: gColor.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(Icons.savings_outlined, color: gColor, size: 20),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Add to ${goal.name}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                          ),
+                          Text(
+                            '${Money.format(goal.savedMinor, trimTrailingZeroDecimals: true)} saved of ${Money.format(goal.targetMinor, trimTrailingZeroDecimals: true)}',
+                            style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                                  color: colors.textSecondary,
+                                ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () => Navigator.pop(ctx),
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: amountCtrl,
+                  autofocus: true,
+                  onChanged: (_) => setSheetState(() {}),
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  style: const TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                  ),
+                  decoration: InputDecoration(
+                    labelText: 'Contribution Amount',
+                    prefixText: '₹ ',
+                    filled: true,
+                    fillColor: fieldBg,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: borderCol),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: borderCol),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final quick in [500, 1000, 2500, 5000])
+                      ActionChip(
+                        label: Text(
+                          '+₹$quick',
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        backgroundColor: fieldBg,
+                        side: BorderSide(color: borderCol),
+                        visualDensity: VisualDensity.compact,
+                        shape: RoundedRectangleBorder(
+                          borderRadius:
+                              BorderRadius.circular(VaultaRadii.pill),
+                        ),
+                        onPressed: () {
+                          setSheetState(() {
+                            amountCtrl.text = quick.toString();
+                          });
+                        },
+                      ),
+                    if (remRupees > 0)
+                      ActionChip(
+                        label: Text(
+                          'Complete (${Money.format(goal.remainingMinor, trimTrailingZeroDecimals: true)})',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: gColor,
+                          ),
+                        ),
+                        backgroundColor: gColor.withValues(alpha: 0.12),
+                        side: BorderSide(color: gColor.withValues(alpha: 0.3)),
+                        visualDensity: VisualDensity.compact,
+                        shape: RoundedRectangleBorder(
+                          borderRadius:
+                              BorderRadius.circular(VaultaRadii.pill),
+                        ),
+                        onPressed: () {
+                          setSheetState(() {
+                            amountCtrl.text = goal.remainingMinor % 100 == 0
+                                ? (goal.remainingMinor ~/ 100).toString()
+                                : remRupees.toStringAsFixed(2);
+                          });
+                        },
+                      ),
+                  ],
+                ),
+                if (typed > 0) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: gColor.withValues(alpha: 0.10),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      'Progress will update from ${(goal.progress * 100).round()}% → $newPct%',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                        color: gColor,
+                      ),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 16),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: primaryBtn,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                    ),
+                  ),
+                  onPressed: () async {
+                    final val = double.tryParse(amountCtrl.text.trim()) ?? 0;
+                    if (val <= 0) return;
+                    await ref
+                        .read(goalsAndSplitsRepositoryProvider)
+                        .contributeToGoal(goal.id, (val * 100).round());
+                    if (ctx.mounted) Navigator.pop(ctx);
+                  },
+                  child: const Text(
+                    'Add Contribution',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                ),
               ],
             ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final val = double.tryParse(amountCtrl.text.trim()) ?? 0;
-              if (val <= 0) return;
-              await ref
-                  .read(goalsAndSplitsRepositoryProvider)
-                  .contributeToGoal(goal.id, (val * 100).round());
-              if (ctx.mounted) Navigator.pop(ctx);
-            },
-            child: const Text('Add'),
-          ),
-        ],
+          );
+        },
       ),
     );
   }

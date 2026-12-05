@@ -310,82 +310,9 @@ class TransactionDetailScreen extends ConsumerWidget {
                       ),
                       const SizedBox(height: 10),
                       for (final att in attachments)
-                        FutureBuilder<File?>(
-                          future: ref
-                              .read(receiptStorageProvider)
-                              .resolveOrDownloadReceiptFile(
-                                att.localPath,
-                                uid: ref
-                                    .read(cloudAuthServiceProvider)
-                                    .currentUser
-                                    ?.uid,
-                              ),
-                          builder: (c, fileSnap) {
-                            final file = fileSnap.data;
-                            if (file == null) {
-                              return Padding(
-                                padding: const EdgeInsets.symmetric(vertical: 6),
-                                child: Text(
-                                  'Receipt file missing (${att.localPath})',
-                                  style: Theme.of(c).textTheme.bodyMedium,
-                                ),
-                              );
-                            }
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: GestureDetector(
-                                onTap: () => showDialog<void>(
-                                  context: context,
-                                  barrierColor: Colors.black87,
-                                  builder: (dCtx) => Dialog(
-                                    backgroundColor: Colors.transparent,
-                                    insetPadding: const EdgeInsets.all(16),
-                                    child: Stack(
-                                      alignment: Alignment.center,
-                                      children: [
-                                        InteractiveViewer(
-                                          minScale: 0.8,
-                                          maxScale: 4.0,
-                                          child: ClipRRect(
-                                            borderRadius:
-                                                BorderRadius.circular(18),
-                                            child: Image.file(
-                                              file,
-                                              fit: BoxFit.contain,
-                                            ),
-                                          ),
-                                        ),
-                                        Positioned(
-                                          top: 8,
-                                          right: 8,
-                                          child: IconButton.filled(
-                                            style: IconButton.styleFrom(
-                                              backgroundColor: Colors.black54,
-                                              foregroundColor: Colors.white,
-                                            ),
-                                            onPressed: () =>
-                                                Navigator.pop(dCtx),
-                                            icon: const Icon(
-                                              Icons.close_rounded,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(14),
-                                  child: Image.file(
-                                    file,
-                                    height: 190,
-                                    width: double.infinity,
-                                    fit: BoxFit.cover,
-                                  ),
-                                ),
-                              ),
-                            );
-                          },
+                        _ReceiptAttachmentView(
+                          relativePath: att.localPath,
+                          onOpenLightbox: _showReceiptLightbox,
                         ),
                     ],
                   ),
@@ -555,6 +482,165 @@ class _DetailRow extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+void _showReceiptLightbox(BuildContext context, File file) {
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black87,
+      builder: (dCtx) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(16),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            InteractiveViewer(
+              minScale: 0.8,
+              maxScale: 4.0,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(18),
+                child: Image.file(file, fit: BoxFit.contain),
+              ),
+            ),
+            Positioned(
+              top: 8,
+              right: 8,
+              child: IconButton.filled(
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.black54,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () => Navigator.pop(dCtx),
+                icon: const Icon(Icons.close_rounded),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+}
+
+class _ReceiptAttachmentView extends ConsumerStatefulWidget {
+  const _ReceiptAttachmentView({
+    required this.relativePath,
+    required this.onOpenLightbox,
+  });
+
+  final String relativePath;
+  final void Function(BuildContext context, File file) onOpenLightbox;
+
+  @override
+  ConsumerState<_ReceiptAttachmentView> createState() =>
+      _ReceiptAttachmentViewState();
+}
+
+class _ReceiptAttachmentViewState
+    extends ConsumerState<_ReceiptAttachmentView> {
+  late Future<File?> _fileFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  void _load() {
+    final uid = ref.read(cloudAuthServiceProvider).currentUser?.uid;
+    _fileFuture = ref
+        .read(receiptStorageProvider)
+        .resolveOrDownloadReceiptFile(widget.relativePath, uid: uid);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.vaultaColors;
+    return FutureBuilder<File?>(
+      future: _fileFuture,
+      builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) {
+          return Container(
+            height: 190,
+            margin: const EdgeInsets.only(bottom: 8),
+            decoration: BoxDecoration(
+              color: colors.textSecondary.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.4,
+                    color: colors.primaryAccent,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'Loading receipt...',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: colors.textSecondary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        final file = snap.data;
+        if (file == null) {
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            margin: const EdgeInsets.only(bottom: 8),
+            decoration: BoxDecoration(
+              color: colors.textSecondary.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.cloud_off_rounded,
+                  size: 18,
+                  color: colors.textSecondary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Unable to load receipt',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: colors.textSecondary,
+                        ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => setState(_load),
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: GestureDetector(
+            onTap: () => widget.onOpenLightbox(context, file),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: Image.file(
+                file,
+                height: 190,
+                width: double.infinity,
+                fit: BoxFit.cover,
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

@@ -25,18 +25,26 @@ class GeminiAdvisorException implements Exception {
   String toString() => message;
 }
 
+enum AiApiProvider { openRouter, groq }
+
 class AiModelOption {
   const AiModelOption({
     required this.id,
     required this.label,
     required this.provider,
     required this.badge,
+    this.isFree = false,
+    this.supportsVision = false,
+    this.apiProvider = AiApiProvider.openRouter,
   });
 
   final String id;
   final String label;
   final String provider;
   final String badge;
+  final bool isFree;
+  final bool supportsVision;
+  final AiApiProvider apiProvider;
 }
 
 enum AiResponseStyle { concise, detailed }
@@ -131,51 +139,168 @@ class GeminiAdvisorService {
 
   static const String _endpoint =
       'https://openrouter.ai/api/v1/chat/completions';
+  static const String _groqEndpoint =
+      'https://api.groq.com/openai/v1/chat/completions';
   static const String _storageApiKeyKey = 'vaulta_openrouter_api_key_v1';
+  static const String _storageGroqApiKeyKey = 'vaulta_groq_api_key_v1';
+  static const String _storageProviderKey = 'vaulta_ai_provider_v1';
   static const String _storageModelKey = 'vaulta_openrouter_model_v1';
   static const String _storageStyleKey = 'vaulta_ai_response_style_v1';
   static const String _storageChatHistoryKey = 'vaulta_ai_chat_history_v1';
 
   static const String defaultModel = 'google/gemini-2.5-flash-lite';
+  static const String defaultGroqModel = 'qwen/qwen3.8-27b';
 
   static const List<AiModelOption> modelCatalog = [
+    // Paid / Reliable Receipt OCR & Chat Models
     AiModelOption(
       id: 'google/gemini-2.5-flash-lite',
       label: 'Gemini 2.5 Flash Lite',
       provider: 'Google',
-      badge: 'Fast • Low Cost',
+      badge: 'OCR + Chat • Fast',
+      isFree: false,
+      supportsVision: true,
+    ),
+    AiModelOption(
+      id: 'google/gemini-2.5-flash',
+      label: 'Gemini 2.5 Flash',
+      provider: 'Google',
+      badge: 'OCR + Chat • Accurate',
+      isFree: false,
+      supportsVision: true,
+    ),
+    AiModelOption(
+      id: 'google/gemini-2.0-flash-001',
+      label: 'Gemini 2.0 Flash',
+      provider: 'Google',
+      badge: 'OCR + Chat • Reliable',
+      isFree: false,
+      supportsVision: true,
     ),
     AiModelOption(
       id: 'openai/gpt-4o-mini',
       label: 'GPT-4o Mini',
       provider: 'OpenAI',
-      badge: 'Balanced',
+      badge: 'OCR + Chat • Balanced',
+      isFree: false,
+      supportsVision: true,
     ),
     AiModelOption(
       id: 'openai/gpt-4.1-mini',
       label: 'GPT-4.1 Mini',
       provider: 'OpenAI',
-      badge: 'Smart',
+      badge: 'OCR + Chat • Smart',
+      isFree: false,
+      supportsVision: true,
     ),
     AiModelOption(
-      id: 'meta-llama/llama-3.3-70b-instruct',
-      label: 'Llama 3.3 70B',
-      provider: 'Meta',
-      badge: 'Open',
+      id: 'openai/gpt-4o',
+      label: 'GPT-4o',
+      provider: 'OpenAI',
+      badge: 'OCR + Chat • Pro',
+      isFree: false,
+      supportsVision: true,
     ),
-    AiModelOption(
-      id: 'deepseek/deepseek-v4.1-flash-1017',
-      label: 'DeepSeek V4.1 Flash',
-      provider: 'DeepSeek',
-      badge: 'Fast',
-    ),
+    // Free Tier Models (Chat & Finance Analysis)
     AiModelOption(
       id: 'openrouter/free',
       label: 'OpenRouter Auto Free',
       provider: 'OpenRouter',
-      badge: 'Free',
+      badge: 'Free • Auto Chat',
+      isFree: true,
+      supportsVision: false,
+    ),
+    AiModelOption(
+      id: 'meta-llama/llama-3.3-70b-instruct:free',
+      label: 'Llama 3.3 70B',
+      provider: 'Meta',
+      badge: 'Free • Smart Chat',
+      isFree: true,
+      supportsVision: false,
+    ),
+    AiModelOption(
+      id: 'deepseek/deepseek-r1-0528:free',
+      label: 'DeepSeek R1',
+      provider: 'DeepSeek',
+      badge: 'Free • Reasoning',
+      isFree: true,
+      supportsVision: false,
+    ),
+    AiModelOption(
+      id: 'google/gemma-3-27b-it:free',
+      label: 'Gemma 3 27B',
+      provider: 'Google',
+      badge: 'Free • General',
+      isFree: true,
+      supportsVision: false,
+    ),
+    AiModelOption(
+      id: 'nvidia/nemotron-3-ultra-550b-a55b:free',
+      label: 'Nemotron 3 Ultra',
+      provider: 'NVIDIA',
+      badge: 'Free • Finance',
+      isFree: true,
+      supportsVision: false,
+    ),
+    AiModelOption(
+      id: 'mistralai/mistral-small-3.1-24b-instruct:free',
+      label: 'Mistral Small 3.1',
+      provider: 'Mistral',
+      badge: 'Free • Fast',
+      isFree: true,
+      supportsVision: false,
+    ),
+    // Groq Free Tier Models (Fast & Free API)
+    AiModelOption(
+      id: 'qwen/qwen3.8-27b',
+      label: 'Qwen 3.8 27B',
+      provider: 'Qwen',
+      badge: 'Free • OCR + Chat',
+      isFree: true,
+      supportsVision: true,
+      apiProvider: AiApiProvider.groq,
+    ),
+    AiModelOption(
+      id: 'openai/gpt-oss-120b',
+      label: 'GPT OSS 120B',
+      provider: 'OpenAI',
+      badge: 'Free • Deep Reasoning',
+      isFree: true,
+      supportsVision: false,
+      apiProvider: AiApiProvider.groq,
+    ),
+    AiModelOption(
+      id: 'openai/gpt-oss-20b',
+      label: 'GPT OSS 20B',
+      provider: 'OpenAI',
+      badge: 'Free • Ultra-Fast Chat',
+      isFree: true,
+      supportsVision: false,
+      apiProvider: AiApiProvider.groq,
     ),
   ];
+
+  static List<AiModelOption> get paidModels => modelCatalog
+      .where((m) => m.apiProvider == AiApiProvider.openRouter && !m.isFree)
+      .toList();
+
+  static List<AiModelOption> get freeModels => modelCatalog
+      .where((m) => m.apiProvider == AiApiProvider.openRouter && m.isFree)
+      .toList();
+
+  static List<AiModelOption> get groqModels =>
+      modelCatalog.where((m) => m.apiProvider == AiApiProvider.groq).toList();
+
+  static bool modelSupportsVision(String modelId) {
+    final opt = findModelOption(modelId);
+    if (opt != null) return opt.supportsVision;
+    final lower = modelId.toLowerCase();
+    return lower.contains('gemini') ||
+        lower.contains('gpt-4o') ||
+        lower.contains('gpt-4.1') ||
+        lower.contains('qwen3.8') ||
+        lower.contains('llama-4');
+  }
 
   static List<String> get availableModels =>
       modelCatalog.map((m) => m.id).toList();
@@ -220,6 +345,52 @@ class GeminiAdvisorService {
     } catch (_) {
       return false;
     }
+  }
+
+  Future<String> getGroqApiKey() async {
+    try {
+      final stored = await _storage.read(key: _storageGroqApiKeyKey);
+      if (stored != null && stored.trim().isNotEmpty) {
+        return stored.trim();
+      }
+    } catch (_) {}
+    return '';
+  }
+
+  Future<void> setGroqApiKey(String? key) async {
+    if (key == null || key.trim().isEmpty) {
+      await _storage.delete(key: _storageGroqApiKeyKey);
+    } else {
+      await _storage.write(key: _storageGroqApiKeyKey, value: key.trim());
+    }
+  }
+
+  Future<bool> hasGroqApiKey() async {
+    try {
+      final stored = await _storage.read(key: _storageGroqApiKeyKey);
+      return stored != null && stored.trim().isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<AiApiProvider> getActiveProvider() async {
+    try {
+      final stored = await _storage.read(key: _storageProviderKey);
+      if (stored == 'groq') return AiApiProvider.groq;
+      if (stored == 'openrouter') return AiApiProvider.openRouter;
+    } catch (_) {}
+    final model = await getModel();
+    final opt = findModelOption(model);
+    if (opt != null) return opt.apiProvider;
+    return AiApiProvider.openRouter;
+  }
+
+  Future<void> setActiveProvider(AiApiProvider provider) async {
+    await _storage.write(
+      key: _storageProviderKey,
+      value: provider == AiApiProvider.groq ? 'groq' : 'openrouter',
+    );
   }
 
   Future<String> getModel() async {
@@ -758,6 +929,24 @@ class GeminiAdvisorService {
     return lines.join('\n');
   }
 
+  Future<({AiApiProvider provider, String apiKey, String endpoint})>
+      _resolveRequestConfig(String model) async {
+    final modelOpt = findModelOption(model);
+    final provider = modelOpt?.apiProvider ?? await getActiveProvider();
+    if (provider == AiApiProvider.groq) {
+      return (
+        provider: AiApiProvider.groq,
+        apiKey: await getGroqApiKey(),
+        endpoint: _groqEndpoint,
+      );
+    }
+    return (
+      provider: AiApiProvider.openRouter,
+      apiKey: await getApiKey(),
+      endpoint: _endpoint,
+    );
+  }
+
   Future<GeminiAdviceResult> askAdvisor({
     required FinancialSnapshotSummary snapshot,
     required String userQuestion,
@@ -765,13 +954,15 @@ class GeminiAdvisorService {
     String queryContext = '',
     List<AiChatMessage> recentHistory = const [],
   }) async {
-    final apiKey = await getApiKey();
-    if (apiKey.isEmpty) {
-      throw const GeminiAdvisorException(
-        'No OpenRouter API key configured. Tap AI Settings to add one.',
+    final model = await getModel();
+    final config = await _resolveRequestConfig(model);
+    if (config.apiKey.isEmpty) {
+      throw GeminiAdvisorException(
+        config.provider == AiApiProvider.groq
+            ? 'No Groq API key configured. Tap AI Settings to add your gsk_... key.'
+            : 'No OpenRouter API key configured. Tap AI Settings to add one.',
       );
     }
-    final model = await getModel();
     final style = await getResponseStyle();
     final maxTokens = style == AiResponseStyle.detailed ? 1000 : 600;
 
@@ -830,11 +1021,14 @@ class GeminiAdvisorService {
     final client = HttpClient();
     try {
       client.connectionTimeout = const Duration(seconds: 15);
-      final req = await client.postUrl(Uri.parse(_endpoint));
+      final req = await client.postUrl(Uri.parse(config.endpoint));
       req.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
-      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $apiKey');
-      req.headers.set('HTTP-Referer', 'https://vaulta.app');
-      req.headers.set('X-Title', 'Vaulta Wallet AI');
+      req.headers
+          .set(HttpHeaders.authorizationHeader, 'Bearer ${config.apiKey}');
+      if (config.provider == AiApiProvider.openRouter) {
+        req.headers.set('HTTP-Referer', 'https://vaulta.app');
+        req.headers.set('X-Title', 'Vaulta Wallet AI');
+      }
       req.add(utf8.encode(jsonEncode(body)));
 
       final res = await req.close().timeout(const Duration(seconds: 30));
@@ -911,8 +1105,10 @@ class GeminiAdvisorService {
     File imageFile, {
     List<String> categoryNames = const [],
   }) async {
-    final apiKey = await getApiKey();
-    if (apiKey.isEmpty) return null;
+    final selectedModel = await getModel();
+    if (!modelSupportsVision(selectedModel)) return null;
+    final config = await _resolveRequestConfig(selectedModel);
+    if (config.apiKey.isEmpty) return null;
     if (!await imageFile.exists()) return null;
 
     final bytes = await imageFile.readAsBytes();
@@ -921,15 +1117,13 @@ class GeminiAdvisorService {
         ? 'image/png'
         : (lower.endsWith('.webp') ? 'image/webp' : 'image/jpeg');
     final dataUrl = 'data:$mime;base64,${base64Encode(bytes)}';
-    final model = await getModel();
-
     final categoryHint = categoryNames.isEmpty
         ? ''
         : ' Available categories: ${categoryNames.join(', ')}. '
             'Pick the single best matching category name from that list.';
 
     final body = {
-      'model': model,
+      'model': selectedModel,
       'messages': [
         {
           'role': 'user',
@@ -961,16 +1155,20 @@ class GeminiAdvisorService {
     final client = HttpClient();
     try {
       client.connectionTimeout = const Duration(seconds: 15);
-      final req = await client.postUrl(Uri.parse(_endpoint));
+      final req = await client.postUrl(Uri.parse(config.endpoint));
       req.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
-      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $apiKey');
-      req.headers.set('HTTP-Referer', 'https://vaulta.app');
-      req.headers.set('X-Title', 'Vaulta Wallet AI');
+      req.headers
+          .set(HttpHeaders.authorizationHeader, 'Bearer ${config.apiKey}');
+      if (config.provider == AiApiProvider.openRouter) {
+        req.headers.set('HTTP-Referer', 'https://vaulta.app');
+        req.headers.set('X-Title', 'Vaulta Wallet AI');
+      }
       req.add(utf8.encode(jsonEncode(body)));
 
       final res = await req.close().timeout(const Duration(seconds: 25));
       final rawBody = await res.transform(utf8.decoder).join();
-      final (text, _) = parseResponsePayload(rawBody, statusCode: res.statusCode);
+      final (text, _) =
+          parseResponsePayload(rawBody, statusCode: res.statusCode);
       return parseReceiptExtraction(text);
     } catch (_) {
       return null;

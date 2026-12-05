@@ -17,6 +17,7 @@ class ReceiptStorageService {
 
   final Future<Directory> Function() _baseDirProvider;
   final TigrisStorageService? tigrisStorage;
+  final Map<String, Future<File?>> _inFlightDownloads = {};
   static const _uuid = Uuid();
   static const receiptsFolderName = 'vaulta_receipts';
 
@@ -54,27 +55,41 @@ class ReceiptStorageService {
   }
 
   /// Resolves [relativeName] locally, or downloads it from Tigris S3 if
-  /// [uid] is provided and a remote copy exists.
+  /// [uid] is provided and a remote copy exists. Deduplicates concurrent calls.
   Future<File?> resolveOrDownloadReceiptFile(
     String relativeName, {
     String? uid,
   }) async {
     final local = await resolveReceiptFile(relativeName);
-    if (local != null) return local;
+    if (local != null && await local.length() > 0) return local;
     final tigris = tigrisStorage;
     if (tigris == null || !tigris.isConfigured || uid == null || uid.isEmpty) {
       return null;
     }
-    try {
-      final dir = await getReceiptsDirectory();
-      final dest = File(p.join(dir.path, p.basename(relativeName)));
-      final key = TigrisStorageService.buildReceiptKey(uid, relativeName);
-      final ok = await tigris.downloadFile(objectKey: key, destinationFile: dest);
-      if (ok && await dest.exists()) return dest;
-    } catch (_) {
-      // Offline or transient error; return null gracefully.
-    }
-    return null;
+    final baseName = p.basename(relativeName);
+    final cacheKey = '$uid/$baseName';
+    final existing = _inFlightDownloads[cacheKey];
+    if (existing != null) return existing;
+
+    final future = () async {
+      try {
+        final dir = await getReceiptsDirectory();
+        final dest = File(p.join(dir.path, baseName));
+        final key = TigrisStorageService.buildReceiptKey(uid, relativeName);
+        final ok =
+            await tigris.downloadFile(objectKey: key, destinationFile: dest);
+        if (ok && await dest.exists() && await dest.length() > 0) {
+          return dest;
+        }
+      } catch (_) {
+        // Offline or transient error; return null gracefully.
+      } finally {
+        _inFlightDownloads.remove(cacheKey);
+      }
+      return null;
+    }();
+    _inFlightDownloads[cacheKey] = future;
+    return future;
   }
 
   Future<void> deleteReceiptFile(String relativeName, {String? uid}) async {

@@ -2103,17 +2103,27 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
 
   Future<void> _autoFillFromReceipt(File file) async {
     if (!mounted) return;
+    final advisor = ref.read(geminiAdvisorServiceProvider);
+    final activeModel = await advisor.getModel();
+    if (!GeminiAdvisorService.modelSupportsVision(activeModel)) {
+      if (mounted) {
+        VaultaToast.warning(
+          context,
+          'Current AI model is text-only. Switch to Gemini Flash Lite or OpenRouter Auto Free for receipt OCR.',
+        );
+      }
+      return;
+    }
     setState(() => _scanningReceipt = true);
     _detailsRevision.value++;
     try {
       final allCats = ref.read(categoriesStreamProvider).value ?? const [];
       final catType = _type == TransactionType.income ? 'income' : 'expense';
       final typeCats = allCats.where((c) => c.type == catType).toList();
-      final extracted =
-          await ref.read(geminiAdvisorServiceProvider).extractReceiptDetails(
-                file,
-                categoryNames: typeCats.map((c) => c.name).toList(),
-              );
+      final extracted = await advisor.extractReceiptDetails(
+        file,
+        categoryNames: typeCats.map((c) => c.name).toList(),
+      );
       if (!mounted || extracted == null) return;
       final updated = _applyExtractedReceipt(extracted, typeCats);
       if (updated && mounted) {

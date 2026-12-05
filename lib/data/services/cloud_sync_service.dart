@@ -47,6 +47,7 @@ class CloudSyncService {
 
   bool _isSyncing = false;
   bool _syncPending = false;
+  Future<CloudSyncResult>? _inFlightSync;
   DateTime? _lastSyncCompletedAt;
   Timer? _debounceTimer;
   StreamSubscription<void>? _dbSub;
@@ -170,14 +171,29 @@ class CloudSyncService {
   }
 
   Future<CloudSyncResult> syncAll(String uid) async {
-    if (!isAvailable || _isSyncing) {
+    if (!isAvailable) {
       return CloudSyncResult(
         pushedCount: 0,
         pulledCount: 0,
         syncedAt: DateTime.now(),
       );
     }
+    if (_isSyncing && _inFlightSync != null) {
+      return _inFlightSync!;
+    }
 
+    final future = _performSyncAll(uid);
+    _inFlightSync = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_inFlightSync, future)) {
+        _inFlightSync = null;
+      }
+    }
+  }
+
+  Future<CloudSyncResult> _performSyncAll(String uid) async {
     _isSyncing = true;
     try {
       var pushed = 0;
@@ -358,35 +374,37 @@ class CloudSyncService {
       await _clearDeletedIds('deleted_account_ids');
     }
 
-    for (final entry in remoteAccountsMap.entries) {
-      final d = entry.value;
-      final id = d['id'] as String? ?? entry.key;
-      if (deletedAccIds.contains(id)) continue;
-      final remoteUpdated = _parseDate(d['updatedAt']);
-      final local = localAccountsMap[id];
-      if (local == null || remoteUpdated.isAfter(local.updatedAt)) {
-        await _db.into(_db.accounts).insertOnConflictUpdate(
-              db.AccountsCompanion.insert(
-                id: id,
-                name: d['name'] as String? ?? 'Wallet',
-                type: d['type'] as String? ?? 'bank',
-                openingBalanceMinor: (d['openingBalanceMinor'] as int?) ?? 0,
-                currencyCode: Value(d['currencyCode'] as String? ?? 'INR'),
-                institutionName: Value(d['institutionName'] as String?),
-                cardSuffix: Value(d['cardSuffix'] as String?),
-                creditLimitMinor: Value(d['creditLimitMinor'] as int?),
-                billingDay: Value(d['billingDay'] as int?),
-                dueDay: Value(d['dueDay'] as int?),
-                color: Value((d['colorValue'] as int?) ?? 0xFF1E40AF),
-                includeInTotal: Value((d['includeInTotal'] as bool?) ?? true),
-                isArchived: Value((d['isArchived'] as bool?) ?? false),
-                createdAt: _parseDate(d['createdAt']),
-                updatedAt: remoteUpdated,
-              ),
-            );
-        pulled++;
+    await _db.transaction(() async {
+      for (final entry in remoteAccountsMap.entries) {
+        final d = entry.value;
+        final id = d['id'] as String? ?? entry.key;
+        if (deletedAccIds.contains(id)) continue;
+        final remoteUpdated = _parseDate(d['updatedAt']);
+        final local = localAccountsMap[id];
+        if (local == null || remoteUpdated.isAfter(local.updatedAt)) {
+          await _db.into(_db.accounts).insertOnConflictUpdate(
+                db.AccountsCompanion.insert(
+                  id: id,
+                  name: d['name'] as String? ?? 'Wallet',
+                  type: d['type'] as String? ?? 'bank',
+                  openingBalanceMinor: (d['openingBalanceMinor'] as int?) ?? 0,
+                  currencyCode: Value(d['currencyCode'] as String? ?? 'INR'),
+                  institutionName: Value(d['institutionName'] as String?),
+                  cardSuffix: Value(d['cardSuffix'] as String?),
+                  creditLimitMinor: Value(d['creditLimitMinor'] as int?),
+                  billingDay: Value(d['billingDay'] as int?),
+                  dueDay: Value(d['dueDay'] as int?),
+                  color: Value((d['colorValue'] as int?) ?? 0xFF1E40AF),
+                  includeInTotal: Value((d['includeInTotal'] as bool?) ?? true),
+                  isArchived: Value((d['isArchived'] as bool?) ?? false),
+                  createdAt: _parseDate(d['createdAt']),
+                  updatedAt: remoteUpdated,
+                ),
+              );
+          pulled++;
+        }
       }
-    }
+    });
 
     // 5. Transactions + Tag links
     final localTxs = await _db.select(_db.transactions).get();
@@ -437,55 +455,57 @@ class CloudSyncService {
         pushed++;
       }
     }
-    for (final entry in remoteTxsMap.entries) {
-      final d = entry.value;
-      final id = d['id'] as String? ?? entry.key;
-      final remoteUpdated = _parseDate(d['updatedAt']);
-      final local = localTxsMap[id];
-      if (local == null || remoteUpdated.isAfter(local.updatedAt)) {
-        await _db.into(_db.transactions).insertOnConflictUpdate(
-              db.TransactionsCompanion.insert(
-                id: id,
-                type: d['type'] as String? ?? 'expense',
-                amountMinor: (d['amountMinor'] as int?) ?? 0,
-                currencyCode: Value(d['currencyCode'] as String? ?? 'INR'),
-                accountId: d['accountId'] as String? ?? '',
-                destinationAccountId:
-                    Value(d['destinationAccountId'] as String?),
-                categoryId: Value(d['categoryId'] as String?),
-                description: Value(d['description'] as String?),
-                notes: Value(d['notes'] as String?),
-                locationText: Value(d['location'] as String?),
-                paymentMethod: Value(d['paymentMethod'] as String?),
-                deletedAt: Value(
-                  d['deletedAt'] != null
-                      ? _parseNullableDate(d['deletedAt'])
-                      : ((d['isDeleted'] as bool?) == true
-                          ? DateTime.now()
-                          : null),
-                ),
-                transactionAt: _parseDate(d['transactionAt']),
-                createdAt: _parseDate(d['createdAt']),
-                updatedAt: remoteUpdated,
-              ),
-            );
-        final tagIds = (d['tagIds'] as List<dynamic>? ?? const [])
-            .map((e) => e.toString())
-            .toList();
-        await (_db.delete(_db.transactionTags)
-              ..where((tt) => tt.transactionId.equals(id)))
-            .go();
-        for (final tid in tagIds) {
-          await _db.into(_db.transactionTags).insertOnConflictUpdate(
-                db.TransactionTagsCompanion.insert(
-                  transactionId: id,
-                  tagId: tid,
+    await _db.transaction(() async {
+      for (final entry in remoteTxsMap.entries) {
+        final d = entry.value;
+        final id = d['id'] as String? ?? entry.key;
+        final remoteUpdated = _parseDate(d['updatedAt']);
+        final local = localTxsMap[id];
+        if (local == null || remoteUpdated.isAfter(local.updatedAt)) {
+          await _db.into(_db.transactions).insertOnConflictUpdate(
+                db.TransactionsCompanion.insert(
+                  id: id,
+                  type: d['type'] as String? ?? 'expense',
+                  amountMinor: (d['amountMinor'] as int?) ?? 0,
+                  currencyCode: Value(d['currencyCode'] as String? ?? 'INR'),
+                  accountId: d['accountId'] as String? ?? '',
+                  destinationAccountId:
+                      Value(d['destinationAccountId'] as String?),
+                  categoryId: Value(d['categoryId'] as String?),
+                  description: Value(d['description'] as String?),
+                  notes: Value(d['notes'] as String?),
+                  locationText: Value(d['location'] as String?),
+                  paymentMethod: Value(d['paymentMethod'] as String?),
+                  deletedAt: Value(
+                    d['deletedAt'] != null
+                        ? _parseNullableDate(d['deletedAt'])
+                        : ((d['isDeleted'] as bool?) == true
+                            ? DateTime.now()
+                            : null),
+                  ),
+                  transactionAt: _parseDate(d['transactionAt']),
+                  createdAt: _parseDate(d['createdAt']),
+                  updatedAt: remoteUpdated,
                 ),
               );
+          final tagIds = (d['tagIds'] as List<dynamic>? ?? const [])
+              .map((e) => e.toString())
+              .toList();
+          await (_db.delete(_db.transactionTags)
+                ..where((tt) => tt.transactionId.equals(id)))
+              .go();
+          for (final tid in tagIds) {
+            await _db.into(_db.transactionTags).insertOnConflictUpdate(
+                  db.TransactionTagsCompanion.insert(
+                    transactionId: id,
+                    tagId: tid,
+                  ),
+                );
+          }
+          pulled++;
         }
-        pulled++;
       }
-    }
+    });
 
     // 6. Budgets
     final localBudgets = await _db.select(_db.budgets).get();
@@ -847,26 +867,55 @@ class CloudSyncService {
       for (final item in deletedAttItems) {
         final delId = item['id']!;
         final delPath = item['localPath'] ?? '';
+        final remoteKey = (remoteAttMap[delId]?['remoteKey'] as String?) ??
+            (delPath.isNotEmpty
+                ? TigrisStorageService.buildReceiptKey(uid, delPath)
+                : '');
+        if (remoteKey.isNotEmpty &&
+            tigrisStorage != null &&
+            tigrisStorage!.isConfigured) {
+          try {
+            await tigrisStorage!.deleteFile(objectKey: remoteKey);
+          } catch (_) {
+            // Best-effort remote object cleanup.
+          }
+        }
         if (remoteAttMap.containsKey(delId)) {
           await attsRef.doc(delId).delete();
           remoteAttMap.remove(delId);
           pushed++;
         }
-        if (delPath.isNotEmpty &&
-            tigrisStorage != null &&
-            tigrisStorage!.isConfigured) {
-          try {
-            final key = TigrisStorageService.buildReceiptKey(uid, delPath);
-            await tigrisStorage!.deleteFile(objectKey: key);
-          } catch (_) {
-            // Best-effort remote object cleanup.
-          }
-        }
       }
       await _clearDeletedIds(deletedAttKey);
     }
 
+    final allLocalTxsAfterSync = await _db.select(_db.transactions).get();
+    final activeTxIds = {
+      for (final t in allLocalTxsAfterSync)
+        if (t.deletedAt == null) t.id,
+    };
+    final deletedTxIds = {
+      for (final t in allLocalTxsAfterSync)
+        if (t.deletedAt != null) t.id,
+    };
+
     for (final att in localAttachments) {
+      if (deletedTxIds.contains(att.transactionId)) {
+        final remoteKey = (remoteAttMap[att.id]?['remoteKey'] as String?) ??
+            TigrisStorageService.buildReceiptKey(uid, att.localPath);
+        if (tigrisStorage != null && tigrisStorage!.isConfigured) {
+          try {
+            await tigrisStorage!.deleteFile(objectKey: remoteKey);
+          } catch (_) {}
+        }
+        if (remoteAttMap.containsKey(att.id)) {
+          await attsRef.doc(att.id).delete();
+          remoteAttMap.remove(att.id);
+          pushed++;
+        }
+        continue;
+      }
+      if (!activeTxIds.contains(att.transactionId)) continue;
       if (!remoteAttMap.containsKey(att.id)) {
         final remoteKey =
             TigrisStorageService.buildReceiptKey(uid, att.localPath);
@@ -896,17 +945,30 @@ class CloudSyncService {
       }
     }
 
-    final currentTxIds = {
-      for (final t in await _db.select(_db.transactions).get()) t.id,
-    };
-    for (final entry in remoteAttMap.entries) {
+    for (final entry in remoteAttMap.entries.toList()) {
       final d = entry.value;
       final id = d['id'] as String? ?? entry.key;
       final txId = d['transactionId'] as String?;
       final localPath = d['localPath'] as String?;
+      if (txId != null && deletedTxIds.contains(txId)) {
+        final remoteKey = (d['remoteKey'] as String?) ??
+            (localPath != null
+                ? TigrisStorageService.buildReceiptKey(uid, localPath)
+                : '');
+        if (remoteKey.isNotEmpty &&
+            tigrisStorage != null &&
+            tigrisStorage!.isConfigured) {
+          try {
+            await tigrisStorage!.deleteFile(objectKey: remoteKey);
+          } catch (_) {}
+        }
+        await attsRef.doc(id).delete();
+        pushed++;
+        continue;
+      }
       if (txId == null ||
           localPath == null ||
-          !currentTxIds.contains(txId)) {
+          !activeTxIds.contains(txId)) {
         continue;
       }
       if (!localAttIds.contains(id)) {
