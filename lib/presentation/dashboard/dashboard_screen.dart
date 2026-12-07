@@ -138,7 +138,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     final catsAsync = ref.watch(categoriesStreamProvider);
     final hideBalances = ref.watch(privacyHideBalancesProvider);
 
-    if (accountsAsync.isLoading || txsAsync.isLoading) {
+    if ((!accountsAsync.hasValue && accountsAsync.isLoading) ||
+        (!txsAsync.hasValue && txsAsync.isLoading)) {
       return const Center(child: CircularProgressIndicator());
     }
 
@@ -257,10 +258,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
         _staggerSection(
           0.12,
           0.72,
-          GlassCard(
-            elevated: true,
-            borderRadius: VaultaRadii.featureCard,
-            padding: const EdgeInsets.all(22),
+          RepaintBoundary(
+            child: GlassCard(
+              elevated: true,
+              borderRadius: VaultaRadii.featureCard,
+              padding: const EdgeInsets.all(22),
             gradientColors: const [
               Color(0xFF1E40AF),
               Color(0xFF2563EB),
@@ -391,6 +393,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                   ],
                 ),
               ],
+            ),
             ),
           ),
         ),

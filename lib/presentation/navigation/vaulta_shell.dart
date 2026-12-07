@@ -243,21 +243,20 @@ class _VaultaShellState extends ConsumerState<VaultaShell>
           child: AnimatedBuilder(
             animation: _tabCurve,
             builder: (context, child) {
-              if (disableAnimations || _tabAnimCtrl.isCompleted) {
-                return child!;
-              }
               final t = _tabCurve.value;
-              return Opacity(
-                opacity: 0.85 + (0.15 * t),
-                child: FractionalTranslation(
-                  translation: Offset(_slideDirection * 0.025 * (1.0 - t), 0),
-                  child: child,
-                ),
+              final offset = (disableAnimations || _tabAnimCtrl.isCompleted)
+                  ? Offset.zero
+                  : Offset(_slideDirection * 0.025 * (1.0 - t), 0);
+              return FractionalTranslation(
+                translation: offset,
+                child: child,
               );
             },
-            child: IndexedStack(
-              index: _selectedIndex,
-              children: _tabs,
+            child: RepaintBoundary(
+              child: IndexedStack(
+                index: _selectedIndex,
+                children: _tabs,
+              ),
             ),
           ),
         ),
