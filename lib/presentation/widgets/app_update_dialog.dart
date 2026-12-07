@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../core/theme/vaulta_theme.dart';
 import '../../core/theme/vaulta_tokens.dart';
 import '../../data/services/app_version_service.dart';
+import 'vaulta_markdown_text.dart';
 
 /// Displays a modern, editorial update sheet with version comparison,
 /// release notes, and direct APK download action.
@@ -170,13 +171,17 @@ Future<void> showAppUpdateDialog(
                             ),
                       ),
                       const SizedBox(height: 6),
-                      Text(
-                        info.releaseNotes!,
-                        maxLines: 6,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                              height: 1.45,
-                            ),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 170),
+                        child: SingleChildScrollView(
+                          child: VaultaMarkdownText(
+                            text: info.releaseNotes!,
+                            baseStyle:
+                                Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                                      height: 1.45,
+                                    ),
+                          ),
+                        ),
                       ),
                     ],
                   ),

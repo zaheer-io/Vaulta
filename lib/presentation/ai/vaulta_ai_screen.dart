@@ -32,6 +32,7 @@ import '../settings/settings_screen.dart';
 import '../transactions/add_transaction_screen.dart';
 import '../wallets/wallets_screen.dart';
 import '../widgets/glass_card.dart';
+import '../widgets/vaulta_markdown_text.dart';
 import '../widgets/vaulta_toast.dart';
 
 class VaultaAiScreen extends ConsumerStatefulWidget {
@@ -2862,66 +2863,15 @@ class _EditorialAiText extends StatelessWidget {
             delayMs: (i * 35).clamp(0, 420),
             child: lines[i].trim().isEmpty
                 ? const SizedBox(height: 8)
-                : _buildLine(lines[i], baseStyle),
+                : VaultaMarkdownText.buildLine(
+                    context,
+                    lines[i],
+                    baseStyle,
+                    selectable: true,
+                  ),
           ),
       ],
     );
-  }
-
-  Widget _buildLine(String line, TextStyle? baseStyle) {
-    final trimmed = line.trimLeft();
-    final isBullet = trimmed.startsWith('- ') || trimmed.startsWith('* ');
-    final cleanLine = isBullet ? trimmed.substring(2) : line;
-
-    final spans = _parseBoldSpans(cleanLine, baseStyle);
-    if (isBullet) {
-      return Padding(
-        padding: const EdgeInsets.only(left: 4, bottom: 4),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('•  ', style: baseStyle?.copyWith(fontWeight: FontWeight.w800)),
-            Expanded(child: SelectableText.rich(TextSpan(children: spans))),
-          ],
-        ),
-      );
-    }
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: SelectableText.rich(TextSpan(children: spans)),
-    );
-  }
-
-  List<TextSpan> _parseBoldSpans(String input, TextStyle? baseStyle) {
-    final spans = <TextSpan>[];
-    final regex = RegExp(r'\*\*(.+?)\*\*');
-    var lastIndex = 0;
-    for (final match in regex.allMatches(input)) {
-      if (match.start > lastIndex) {
-        spans.add(
-          TextSpan(
-            text: input.substring(lastIndex, match.start),
-            style: baseStyle,
-          ),
-        );
-      }
-      spans.add(
-        TextSpan(
-          text: match.group(1),
-          style: baseStyle?.copyWith(fontWeight: FontWeight.w800),
-        ),
-      );
-      lastIndex = match.end;
-    }
-    if (lastIndex < input.length) {
-      spans.add(
-        TextSpan(
-          text: input.substring(lastIndex),
-          style: baseStyle,
-        ),
-      );
-    }
-    return spans;
   }
 }
 
