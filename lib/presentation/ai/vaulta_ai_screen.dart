@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/services.dart';
@@ -23,14 +24,25 @@ import '../../domain/entities/saved_location.dart';
 import '../../domain/entities/tag.dart';
 import '../../domain/entities/transaction_record.dart';
 import '../../domain/usecases/budget_calculator.dart';
+import '../budgets/budgets_screen.dart';
+import '../profile/user_profile_screen.dart';
+import '../recurring/recurring_screen.dart';
+import '../settings/manage_categories_tags_screen.dart';
+import '../settings/settings_screen.dart';
 import '../transactions/add_transaction_screen.dart';
+import '../wallets/wallets_screen.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/vaulta_toast.dart';
 
 class VaultaAiScreen extends ConsumerStatefulWidget {
-  const VaultaAiScreen({super.key, this.initialPrompt});
+  const VaultaAiScreen({
+    super.key,
+    this.initialPrompt,
+    this.launchOrigin,
+  });
 
   final String? initialPrompt;
+  final Offset? launchOrigin;
 
   @override
   ConsumerState<VaultaAiScreen> createState() => _VaultaAiScreenState();
@@ -44,6 +56,8 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
 
   late final AnimationController _pulseCtrl;
   late final AnimationController _glowCtrl;
+  late final AnimationController _launchCtrl;
+  late final AnimationController _orbitCtrl;
 
   List<AiChatMessage> _messages = const [];
   String? _newestAnimatedMessageId;
@@ -55,6 +69,8 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
   bool _showScrollDown = false;
   bool _inputFocused = false;
   bool _sentInitialPrompt = false;
+  bool _historyLoaded = false;
+  bool _isExistingChatLaunch = false;
   String? _errorMessage;
 
   static const _starterPrompts = [
@@ -99,6 +115,14 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
       vsync: this,
       duration: const Duration(milliseconds: 2600),
     );
+    _launchCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    );
+    _orbitCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 3600),
+    )..repeat();
     _inputFocusNode.addListener(_onFocusChange);
     _scrollController.addListener(_onScroll);
     _initStateAsync();
@@ -110,6 +134,8 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
     _scrollController.removeListener(_onScroll);
     _pulseCtrl.dispose();
     _glowCtrl.dispose();
+    _launchCtrl.dispose();
+    _orbitCtrl.dispose();
     _inputFocusNode.dispose();
     _questionController.dispose();
     _scrollController.dispose();
@@ -142,10 +168,23 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
     final history = await service.loadChatHistory();
     final model = await service.getModel();
     if (!mounted) return;
+    final disableAnim = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final isExisting = history.isNotEmpty;
     setState(() {
       _messages = history;
       _activeModel = model;
+      _historyLoaded = true;
+      _isExistingChatLaunch = isExisting;
     });
+    if (disableAnim || widget.initialPrompt != null) {
+      _launchCtrl.value = 1.0;
+    } else if (isExisting) {
+      _launchCtrl.duration = const Duration(milliseconds: 700);
+      _launchCtrl.forward(from: 0);
+    } else {
+      _launchCtrl.duration = const Duration(milliseconds: 1400);
+      _launchCtrl.forward(from: 0);
+    }
     _scrollToBottom();
 
     final initial = widget.initialPrompt?.trim();
@@ -1797,6 +1836,20 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
     final txTagIds = ref.watch(transactionTagIdsStreamProvider).value ??
         const <String, List<String>>{};
 
+    final modelOption = GeminiAdvisorService.findModelOption(_activeModel);
+    final modelLabel = modelOption?.label ?? _activeModel.split('/').last;
+    final providerName =
+        modelOption?.apiProvider == AiApiProvider.groq ? 'Groq' : 'OpenRouter';
+    final cloudUser = ref.watch(cloudUserStreamProvider).value;
+    final weekStart = ref.watch(weekStartProvider);
+    final themeMode = ref.watch(themeModeProvider);
+    final haptics = ref.watch(hapticFeedbackProvider);
+    final appSettingsCtx =
+        'AI=$providerName ($modelLabel / $_activeModel), Currency=INR (₹), '
+        'WeekStart=${weekStart == DateTime.sunday ? 'Sunday' : 'Monday'}, '
+        'HideBalances=$hideBalances, Theme=${themeMode.name}, Haptics=$haptics, '
+        'CloudSync=${cloudUser != null ? 'Signed in (${cloudUser.email ?? 'active'})' : 'Local Offline'}';
+
     final snapshot = GeminiAdvisorService.buildSnapshot(
       accounts: accounts,
       transactions: transactions,
@@ -1807,308 +1860,503 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
       tags: tags,
       savedLocations: savedLocations,
       txTagIds: txTagIds,
+      appSettingsContext: appSettingsCtx,
     );
 
-    final modelOption = GeminiAdvisorService.findModelOption(_activeModel);
-    final modelLabel = modelOption?.label ?? _activeModel.split('/').last;
     final topPad = MediaQuery.of(context).padding.top + kToolbarHeight + 8;
+    final rawName = ref.watch(userProfileProvider).displayName.trim();
+    final userName =
+        (rawName.isEmpty || rawName == 'Vaulta User') ? 'there' : rawName;
+    final canvasBg =
+        isDark ? const Color(0xFF121212) : const Color(0xFFF9F8F6);
 
-    return VaultaBackdrop(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        extendBodyBehindAppBar: true,
-        appBar: AppBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          flexibleSpace: ClipRect(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: (isDark ? const Color(0xFF0F172A) : Colors.white)
-                      .withValues(alpha: 0.65),
-                  border: Border(
-                    bottom: BorderSide(
-                      color: colors.glassBorder.withValues(alpha: 0.3),
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: () {
+        if (_launchCtrl.isAnimating) {
+          _launchCtrl.animateTo(
+            1.0,
+            duration: const Duration(milliseconds: 160),
+            curve: Curves.easeOutCubic,
+          );
+        }
+      },
+      child: AnimatedBuilder(
+        animation: _launchCtrl,
+        builder: (context, _) {
+          final t = _launchCtrl.value;
+          // Stage 3 (0.57 - 0.82) for new chat, or (0.35 - 0.90) for existing chat.
+          final chromeOpacity = _isExistingChatLaunch
+              ? Curves.easeOutCubic.transform(
+                  ((t - 0.35) / 0.55).clamp(0.0, 1.0),
+                )
+              : Curves.easeOutCubic.transform(
+                  ((t - 0.55) / 0.25).clamp(0.0, 1.0),
+                );
+          final stage4Opacity = Curves.easeOutCubic.transform(
+            ((t - 0.72) / 0.28).clamp(0.0, 1.0),
+          );
+
+          return Scaffold(
+            backgroundColor: canvasBg,
+            extendBodyBehindAppBar: true,
+            appBar: AppBar(
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              scrolledUnderElevation: 0,
+              leading: Opacity(
+                opacity: chromeOpacity,
+                child: IconButton(
+                  tooltip: 'Back',
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  icon: const Icon(Icons.arrow_back_rounded),
+                ),
+              ),
+              flexibleSpace: ClipRect(
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: (isDark ? const Color(0xFF1E1E1E) : Colors.white)
+                          .withValues(alpha: 0.72 * chromeOpacity),
+                      border: Border(
+                        bottom: BorderSide(
+                          color: colors.glassBorder
+                              .withValues(alpha: 0.28 * chromeOpacity),
+                        ),
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          ),
-          title: GestureDetector(
-            onTap: _openSettingsSheet,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
-              decoration: BoxDecoration(
-                color: colors.glassSurface.withValues(alpha: 0.72),
-                borderRadius: BorderRadius.circular(VaultaRadii.pill),
-                border: Border.all(
-                  color: colors.glassBorder.withValues(alpha: 0.45),
-                ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.auto_awesome_rounded,
-                    size: 14,
-                    color: colors.primaryAccent,
-                  ),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      'Vaulta AI · $modelLabel',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                            fontWeight: FontWeight.w700,
+              title: Opacity(
+                opacity: chromeOpacity,
+                child: GestureDetector(
+                  onTap: _openSettingsSheet,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 13, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: (isDark ? const Color(0xFF1E1E1E) : Colors.white)
+                          .withValues(alpha: 0.90),
+                      borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                      border: Border.all(
+                        color: colors.glassBorder.withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.auto_awesome_rounded,
+                          size: 14,
+                          color: Color(0xFF2563EB),
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            'Vaulta AI • $modelLabel',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelLarge
+                                ?.copyWith(fontWeight: FontWeight.w700),
                           ),
+                        ),
+                        const SizedBox(width: 2),
+                        Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 17,
+                          color: colors.textSecondary,
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 2),
-                  Icon(
-                    Icons.keyboard_arrow_down_rounded,
-                    size: 17,
-                    color: colors.textSecondary,
-                  ),
-                ],
+                ),
               ),
+              actions: [
+                Opacity(
+                  opacity: chromeOpacity,
+                  child: IconButton(
+                    tooltip: 'New Chat',
+                    onPressed: _loading ? null : _clearChat,
+                    icon: const Icon(Icons.add_rounded, size: 24),
+                  ),
+                ),
+                Opacity(
+                  opacity: chromeOpacity,
+                  child: IconButton(
+                    tooltip: 'More Options',
+                    onPressed: () => _openMoreMenu(snapshot, hideBalances),
+                    icon: const Icon(Icons.more_horiz_rounded, size: 22),
+                  ),
+                ),
+              ],
             ),
-          ),
-          actions: [
-            IconButton(
-              tooltip: 'New Chat',
-              onPressed: _loading ? null : _clearChat,
-              icon: const Icon(Icons.add_rounded, size: 24),
-            ),
-            IconButton(
-              tooltip: 'More Options',
-              onPressed: () => _openMoreMenu(snapshot, hideBalances),
-              icon: const Icon(Icons.more_horiz_rounded, size: 22),
-            ),
-          ],
-        ),
-        body: Column(
-          children: [
-            Expanded(
-              child: Stack(
-                children: [
-                  _messages.isEmpty
-                      ? _buildEmptyWelcome(
-                          context,
-                          topPad,
-                          snapshot,
-                          hideBalances,
-                          transactions,
-                          categories,
-                          accounts,
-                          budgetStatuses,
-                        )
-                      : ListView.builder(
-                          controller: _scrollController,
-                          padding: EdgeInsets.fromLTRB(20, topPad, 20, 24),
-                          itemCount: _messages.length + (_loading ? 1 : 0),
-                          itemBuilder: (context, index) {
-                            if (_loading && index == _messages.length) {
-                              return _LivingThinkingState(
-                                animation: _pulseCtrl,
-                              );
-                            }
-                            final msg = _messages[index];
-                            if (msg.isUser) {
-                              return _UserMessageBubble(message: msg);
-                            }
-                            final isLastAssistant = index == _messages.length - 1;
-                            final shouldAnimate =
-                                msg.id == _newestAnimatedMessageId;
-                            return _EditorialAssistantMessage(
-                              message: msg,
-                              categories: categories,
-                              animateIn: shouldAnimate,
-                              showMetadata:
-                                  _revealedMetadataMessageId == msg.id,
-                              onLongPress: () => setState(() {
-                                _revealedMetadataMessageId =
-                                    _revealedMetadataMessageId == msg.id
-                                        ? null
-                                        : msg.id;
-                              }),
-                              onCopy: () {
-                                Clipboard.setData(ClipboardData(text: msg.text));
-                                VaultaToast.show(context, 'Response copied.');
-                              },
-                              onRegenerate: isLastAssistant && !_loading
-                                  ? () => _regenerateLast(
-                                        snapshot: snapshot,
-                                        transactions: transactions,
-                                        categories: categories,
-                                        accounts: accounts,
-                                        budgetStatuses: budgetStatuses,
-                                      )
-                                  : null,
-                              onLogExpense: () => Navigator.of(context).push(
-                                VaultaPageRoute(
-                                  builder: (_) => const AddTransactionScreen(
-                                    initialType: TransactionType.expense,
+            body: Stack(
+              children: [
+                Column(
+                  children: [
+                    Expanded(
+                      child: Stack(
+                        children: [
+                          !_historyLoaded
+                              ? const SizedBox.shrink()
+                              : (_messages.isEmpty
+                                  ? Opacity(
+                                      opacity: stage4Opacity,
+                                      child: Transform.scale(
+                                        scale: 0.94 + (0.06 * stage4Opacity),
+                                        child: _buildEmptyWelcome(
+                                          context,
+                                          topPad,
+                                          snapshot,
+                                          hideBalances,
+                                          transactions,
+                                          categories,
+                                          accounts,
+                                          budgetStatuses,
+                                        ),
+                                      ),
+                                    )
+                                  : Opacity(
+                                      opacity: chromeOpacity,
+                                      child: Transform.translate(
+                                        offset: Offset(
+                                          0,
+                                          (1.0 - chromeOpacity) * 14,
+                                        ),
+                                        child: ListView.builder(
+                                          controller: _scrollController,
+                                          padding: EdgeInsets.fromLTRB(
+                                              20, topPad, 20, 24),
+                                          itemCount: _messages.length +
+                                              (_loading ? 1 : 0),
+                                          itemBuilder: (context, index) {
+                                            if (_loading &&
+                                                index == _messages.length) {
+                                              return _LivingThinkingState(
+                                                animation: _pulseCtrl,
+                                              );
+                                            }
+                                            final msg = _messages[index];
+                                            if (msg.isUser) {
+                                              return _UserMessageBubble(
+                                                  message: msg);
+                                            }
+                                            final isLastAssistant =
+                                                index == _messages.length - 1;
+                                            final shouldAnimate = msg.id ==
+                                                _newestAnimatedMessageId;
+                                            return _EditorialAssistantMessage(
+                                              message: msg,
+                                              categories: categories,
+                                              animateIn: shouldAnimate,
+                                              showMetadata:
+                                                  _revealedMetadataMessageId ==
+                                                      msg.id,
+                                              onLongPress: () => setState(() {
+                                                _revealedMetadataMessageId =
+                                                    _revealedMetadataMessageId ==
+                                                            msg.id
+                                                        ? null
+                                                        : msg.id;
+                                              }),
+                                              onCopy: () {
+                                                Clipboard.setData(ClipboardData(
+                                                    text: msg.text));
+                                                VaultaToast.show(context,
+                                                    'Response copied.');
+                                              },
+                                              onRegenerate: isLastAssistant &&
+                                                      !_loading
+                                                  ? () => _regenerateLast(
+                                                        snapshot: snapshot,
+                                                        transactions:
+                                                            transactions,
+                                                        categories: categories,
+                                                        accounts: accounts,
+                                                        budgetStatuses:
+                                                            budgetStatuses,
+                                                      )
+                                                  : null,
+                                              onLogExpense: () =>
+                                                  Navigator.of(context).push(
+                                                VaultaPageRoute(
+                                                  builder: (_) =>
+                                                      const AddTransactionScreen(
+                                                    initialType:
+                                                        TransactionType.expense,
+                                                  ),
+                                                ),
+                                              ),
+                                              onAction: (actionKey) =>
+                                                  _handleAiAction(
+                                                actionKey,
+                                                accounts: accounts,
+                                                categories: categories,
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                      ),
+                                    )),
+                          if (_showScrollDown && _messages.isNotEmpty)
+                            Positioned(
+                              left: 0,
+                              right: 0,
+                              bottom: 10,
+                              child: Center(
+                                child: ClipOval(
+                                  child: BackdropFilter(
+                                    filter: ImageFilter.blur(
+                                        sigmaX: 12, sigmaY: 12),
+                                    child: Material(
+                                      color: (isDark
+                                              ? const Color(0xFF1E293B)
+                                              : Colors.white)
+                                          .withValues(alpha: 0.78),
+                                      shape: CircleBorder(
+                                        side: BorderSide(
+                                          color: colors.glassBorder
+                                              .withValues(alpha: 0.45),
+                                        ),
+                                      ),
+                                      child: InkWell(
+                                        customBorder: const CircleBorder(),
+                                        onTap: _scrollToBottom,
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(8),
+                                          child: Icon(
+                                            Icons.keyboard_arrow_down_rounded,
+                                            size: 20,
+                                            color: colors.textPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
                                   ),
                                 ),
+                              ),
+                            ),
+                          if (_scanningReceipt && _scanningFile != null)
+                            Positioned.fill(
+                              child: _ReceiptScanningOverlay(
+                                file: _scanningFile!,
+                                pulseAnimation: _pulseCtrl,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (_errorMessage != null)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                        child: GlassCard(
+                          level: GlassSurfaceLevel.standard,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.error_outline_rounded,
+                                size: 18,
+                                color: colors.danger,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  _errorMessage!,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      color: colors.danger, fontSize: 12.5),
+                                ),
+                              ),
+                              if (_errorMessage!
+                                  .toLowerCase()
+                                  .contains('api key'))
+                                TextButton(
+                                  onPressed: _openSettingsSheet,
+                                  style: TextButton.styleFrom(
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 8),
+                                  ),
+                                  child: const Text('Set Key'),
+                                ),
+                              IconButton(
+                                visualDensity: VisualDensity.compact,
+                                onPressed: () =>
+                                    setState(() => _errorMessage = null),
+                                icon: const Icon(Icons.close_rounded, size: 16),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (_messages.isNotEmpty)
+                      SizedBox(
+                        height: 40,
+                        child: ListView.separated(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          scrollDirection: Axis.horizontal,
+                          itemCount: _starterPrompts.length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 8),
+                          itemBuilder: (context, i) {
+                            final item = _starterPrompts[i];
+                            return _FrostedSuggestionPill(
+                              icon: item.icon,
+                              label: item.title,
+                              enabled: !_loading,
+                              onTap: () => _sendMessage(
+                                snapshot: snapshot,
+                                prompt: item.prompt,
+                                transactions: transactions,
+                                categories: categories,
+                                accounts: accounts,
+                                budgetStatuses: budgetStatuses,
+                                displayLabel: item.title,
                               ),
                             );
                           },
                         ),
-
-                  // Centered frosted scroll-to-bottom pill above chips
-                  if (_showScrollDown && _messages.isNotEmpty)
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 10,
-                      child: Center(
-                        child: ClipOval(
-                          child: BackdropFilter(
-                            filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                            child: Material(
-                              color: (isDark
-                                      ? const Color(0xFF1E293B)
-                                      : Colors.white)
-                                  .withValues(alpha: 0.78),
-                              shape: CircleBorder(
-                                side: BorderSide(
-                                  color:
-                                      colors.glassBorder.withValues(alpha: 0.45),
-                                ),
-                              ),
-                              child: InkWell(
-                                customBorder: const CircleBorder(),
-                                onTap: _scrollToBottom,
-                                child: Padding(
-                                  padding: const EdgeInsets.all(8),
-                                  child: Icon(
-                                    Icons.keyboard_arrow_down_rounded,
-                                    size: 20,
-                                    color: colors.textPrimary,
+                      ),
+                    Opacity(
+                      opacity: chromeOpacity,
+                      child: Transform.translate(
+                        offset: Offset(0, (1.0 - chromeOpacity) * 28),
+                        child: SafeArea(
+                          top: false,
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _FloatingGlassInputCapsule(
+                                  controller: _questionController,
+                                  focusNode: _inputFocusNode,
+                                  glowAnimation: _glowCtrl,
+                                  isFocused: _inputFocused,
+                                  loading: _loading,
+                                  scanningReceipt: _scanningReceipt,
+                                  activeBudgetCount: snapshot.activeBudgetCount,
+                                  onOpenContext: () =>
+                                      _openSnapshotSheet(snapshot, hideBalances),
+                                  onScanReceipt: () => _openScanReceiptSheet(
+                                      accounts, categories),
+                                  onSend: () => _submitTyped(
+                                    snapshot,
+                                    transactions,
+                                    categories,
+                                    accounts,
+                                    budgetStatuses,
                                   ),
                                 ),
-                              ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  'AI reads local encrypted data • Verify important figures.',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: colors.textSecondary
+                                        .withValues(alpha: 0.78),
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
                       ),
                     ),
-                  if (_scanningReceipt && _scanningFile != null)
-                    Positioned.fill(
-                      child: _ReceiptScanningOverlay(
-                        file: _scanningFile!,
-                        pulseAnimation: _pulseCtrl,
+                  ],
+                ),
+                if (t < 0.99 && (_messages.isEmpty || _isExistingChatLaunch))
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      ignoring: t > 0.72,
+                      child: _LaunchChoreographyOverlay(
+                        progress: t,
+                        userName: userName,
+                        launchOrigin: widget.launchOrigin,
+                        isDark: isDark,
+                        skipGreeting: _isExistingChatLaunch,
                       ),
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
-
-            if (_errorMessage != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: GlassCard(
-                  level: GlassSurfaceLevel.standard,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.error_outline_rounded,
-                        size: 18,
-                        color: colors.danger,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          _errorMessage!,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: colors.danger, fontSize: 12.5),
-                        ),
-                      ),
-                      if (_errorMessage!.toLowerCase().contains('api key'))
-                        TextButton(
-                          onPressed: _openSettingsSheet,
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                          ),
-                          child: const Text('Set Key'),
-                        ),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => setState(() => _errorMessage = null),
-                        icon: const Icon(Icons.close_rounded, size: 16),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-
-            // Soft Frosted Suggestion Pills
-            if (_messages.isNotEmpty)
-              SizedBox(
-                height: 40,
-                child: ListView.separated(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  scrollDirection: Axis.horizontal,
-                  itemCount: _starterPrompts.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 8),
-                  itemBuilder: (context, i) {
-                    final item = _starterPrompts[i];
-                    return _FrostedSuggestionPill(
-                      icon: item.icon,
-                      label: item.title,
-                      enabled: !_loading,
-                      onTap: () => _sendMessage(
-                        snapshot: snapshot,
-                        prompt: item.prompt,
-                        transactions: transactions,
-                        categories: categories,
-                        accounts: accounts,
-                        budgetStatuses: budgetStatuses,
-                        displayLabel: item.title,
-                      ),
-                    );
-                  },
-                ),
-              ),
-
-            // Floating Liquid Glass Input Capsule with Apple-Intelligence focus glow
-            SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                child: _FloatingGlassInputCapsule(
-                  controller: _questionController,
-                  focusNode: _inputFocusNode,
-                  glowAnimation: _glowCtrl,
-                  isFocused: _inputFocused,
-                  loading: _loading,
-                  scanningReceipt: _scanningReceipt,
-                  onScanReceipt: () =>
-                      _openScanReceiptSheet(accounts, categories),
-                  onSend: () => _submitTyped(
-                    snapshot,
-                    transactions,
-                    categories,
-                    accounts,
-                    budgetStatuses,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
+  }
+
+  void _handleAiAction(
+    String actionKey, {
+    required List<Account> accounts,
+    required List<CategoryEntity> categories,
+  }) {
+    switch (actionKey) {
+      case 'add_expense':
+        Navigator.of(context).push(
+          VaultaPageRoute(
+            builder: (_) => const AddTransactionScreen(
+              initialType: TransactionType.expense,
+            ),
+          ),
+        );
+      case 'add_income':
+        Navigator.of(context).push(
+          VaultaPageRoute(
+            builder: (_) => const AddTransactionScreen(
+              initialType: TransactionType.income,
+            ),
+          ),
+        );
+      case 'add_transfer':
+        Navigator.of(context).push(
+          VaultaPageRoute(
+            builder: (_) => const AddTransactionScreen(
+              initialType: TransactionType.transfer,
+            ),
+          ),
+        );
+      case 'scan_receipt':
+        _openScanReceiptSheet(accounts, categories);
+      case 'manage_categories':
+        Navigator.of(context).push(
+          VaultaPageRoute(builder: (_) => const ManageCategoriesTagsScreen()),
+        );
+      case 'wallets':
+        Navigator.of(context).push(
+          VaultaPageRoute(builder: (_) => const WalletsScreen()),
+        );
+      case 'budgets':
+        Navigator.of(context).push(
+          VaultaPageRoute(builder: (_) => const BudgetsScreen()),
+        );
+      case 'recurring':
+        Navigator.of(context).push(
+          VaultaPageRoute(builder: (_) => const RecurringScreen()),
+        );
+      case 'ai_settings':
+        _openSettingsSheet();
+      case 'profile':
+        Navigator.of(context).push(
+          VaultaPageRoute(builder: (_) => const UserProfileScreen()),
+        );
+      case 'settings':
+      case 'backup':
+      case 'account_data':
+      case 'goals':
+        Navigator.of(context).push(
+          VaultaPageRoute(builder: (_) => const SettingsScreen()),
+        );
+    }
   }
 
   Widget _buildEmptyWelcome(
@@ -2122,153 +2370,112 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
     List<BudgetPeriodStatus> budgetStatuses,
   ) {
     final colors = context.vaultaColors;
-    return ListView(
-      padding: EdgeInsets.fromLTRB(20, topPad + 16, 20, 16),
-      children: [
-        Center(
-          child: AnimatedBuilder(
-            animation: _pulseCtrl,
-            builder: (context, child) {
-              final scale = 1.0 + (_pulseCtrl.value * 0.05);
-              return Transform.scale(scale: scale, child: child);
-            },
-            child: Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: const LinearGradient(
-                  colors: [Color(0xFF1E40AF), Color(0xFF06B6D4)],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                boxShadow: [
-                  BoxShadow(
-                    color: colors.primaryAccent.withValues(alpha: 0.25),
-                    blurRadius: 18,
-                    offset: const Offset(0, 6),
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final now = DateTime.now();
+    final daysInMonth = DateUtils.getDaysInMonth(now.year, now.month);
+    final remainingDays = (daysInMonth - now.day + 1).clamp(1, 31);
+    final safeMinor = ((snapshot.monthIncomeMinor -
+                snapshot.monthExpenseMinor -
+                snapshot.committedMonthlyBillsMinor) ~/
+            remainingDays)
+        .clamp(0, 1 << 50);
+
+    final incStr = hideBalances
+        ? Money.masked()
+        : Money.format(snapshot.monthIncomeMinor, trimTrailingZeroDecimals: true);
+    final expStr = hideBalances
+        ? Money.masked()
+        : Money.format(snapshot.monthExpenseMinor,
+            trimTrailingZeroDecimals: true);
+    final safeStr = hideBalances
+        ? Money.masked()
+        : Money.format(safeMinor, trimTrailingZeroDecimals: true);
+
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(20, topPad + 8, 20, 12),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight:
+                (constraints.maxHeight - topPad - 20).clamp(0.0, 2000.0),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              Column(
+                children: [
+                  Text(
+                    'Need clarity on your money?',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: colors.textPrimary,
+                        ),
+                  ),
+                  const SizedBox(height: 10),
+                  GestureDetector(
+                    onTap: () => _openSnapshotSheet(snapshot, hideBalances),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isDark ? const Color(0xFF1E1E1E) : Colors.white,
+                        borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                        border: Border.all(
+                          color: colors.glassBorder.withValues(alpha: 0.5),
+                        ),
+                      ),
+                      child: Text(
+                        'Income $incStr • Spent $expStr • Safe $safeStr/day',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: colors.textSecondary,
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               ),
-              child: const Icon(
-                Icons.auto_awesome_rounded,
-                color: Colors.white,
-                size: 26,
+              const SizedBox(height: 12),
+              _VaultaSmartRadar(
+                orbitAnimation: _orbitCtrl,
+                enabled: !_loading,
+                onAnalyzeCenter: () {
+                  HapticFeedback.lightImpact();
+                  _sendMessage(
+                    snapshot: snapshot,
+                    prompt:
+                        'Analyze my overall financial health, spending pace, active budgets, and upcoming bills/EMIs.',
+                    transactions: transactions,
+                    categories: categories,
+                    accounts: accounts,
+                    budgetStatuses: budgetStatuses,
+                    displayLabel: 'Analyze My Money',
+                  );
+                },
+                onSelectNode: (label, prompt) {
+                  HapticFeedback.lightImpact();
+                  _sendMessage(
+                    snapshot: snapshot,
+                    prompt: prompt,
+                    transactions: transactions,
+                    categories: categories,
+                    accounts: accounts,
+                    budgetStatuses: budgetStatuses,
+                    displayLabel: label,
+                  );
+                },
               ),
-            ),
-          ),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          'What can I help with?',
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                fontWeight: FontWeight.w800,
-                height: 1.2,
-              ),
-        ),
-        const SizedBox(height: 14),
-
-        // Soft live summary pill
-        GlassCard(
-          onTap: () => _openSnapshotSheet(snapshot, hideBalances),
-          level: GlassSurfaceLevel.standard,
-          borderRadius: VaultaRadii.pill,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _MiniStat(
-                label: 'Income',
-                value: hideBalances
-                    ? Money.masked()
-                    : Money.format(
-                        snapshot.monthIncomeMinor,
-                        trimTrailingZeroDecimals: true,
-                      ),
-                color: colors.income,
-              ),
-              _MiniStat(
-                label: 'Spent',
-                value: hideBalances
-                    ? Money.masked()
-                    : Money.format(
-                        snapshot.monthExpenseMinor,
-                        trimTrailingZeroDecimals: true,
-                      ),
-                color: colors.expense,
-              ),
-              _MiniStat(
-                label: 'Budgets',
-                value: '${snapshot.activeBudgetCount} active',
-                color: colors.primaryAccent,
-              ),
+              const SizedBox(height: 8),
             ],
           ),
         ),
-        const SizedBox(height: 22),
-
-        // 2x2 Soft Frosted Starter Cards
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          itemCount: _starterPrompts.length,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            mainAxisSpacing: 10,
-            crossAxisSpacing: 10,
-            childAspectRatio: 1.25,
-          ),
-          itemBuilder: (context, i) {
-            final item = _starterPrompts[i];
-            return GlassCard(
-              onTap: _loading
-                  ? null
-                  : () => _sendMessage(
-                        snapshot: snapshot,
-                        prompt: item.prompt,
-                        transactions: transactions,
-                        categories: categories,
-                        accounts: accounts,
-                        budgetStatuses: budgetStatuses,
-                        displayLabel: item.title,
-                      ),
-              level: GlassSurfaceLevel.standard,
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Icon(item.icon, size: 21, color: colors.primaryAccent),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        item.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w800,
-                            ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        item.subtitle,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              fontSize: 11.5,
-                              color: colors.textSecondary,
-                            ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            );
-          },
-        ),
-      ],
+      ),
     );
   }
 
@@ -2336,6 +2543,7 @@ class _EditorialAssistantMessage extends StatelessWidget {
     required this.onLongPress,
     required this.onCopy,
     required this.onLogExpense,
+    required this.onAction,
     this.onRegenerate,
   });
 
@@ -2346,10 +2554,51 @@ class _EditorialAssistantMessage extends StatelessWidget {
   final VoidCallback onLongPress;
   final VoidCallback onCopy;
   final VoidCallback onLogExpense;
+  final ValueChanged<String> onAction;
   final VoidCallback? onRegenerate;
 
-  List<CategoryEntity> _matchedCategories() {
-    final lower = message.text.toLowerCase();
+  static final RegExp _actionTagPattern = RegExp(r'\[\[action:([a-z_]+)\]\]');
+
+  static const Map<String, ({String label, IconData icon})> _actionMeta = {
+    'add_expense': (label: 'Add Expense', icon: Icons.remove_circle_outline),
+    'add_income': (label: 'Add Income', icon: Icons.add_circle_outline),
+    'add_transfer': (label: 'Transfer', icon: Icons.swap_horiz_rounded),
+    'scan_receipt': (
+      label: 'Scan Receipt',
+      icon: Icons.document_scanner_outlined,
+    ),
+    'manage_categories': (
+      label: 'Manage Categories',
+      icon: Icons.category_outlined,
+    ),
+    'wallets': (label: 'Open Wallets', icon: Icons.account_balance_wallet_outlined),
+    'budgets': (label: 'Open Budgets', icon: Icons.pie_chart_outline_rounded),
+    'recurring': (label: 'Salary & Bills', icon: Icons.event_repeat_rounded),
+    'ai_settings': (label: 'Change AI Model', icon: Icons.tune_rounded),
+    'settings': (label: 'Settings & Privacy', icon: Icons.settings_outlined),
+    'backup': (label: 'Backup & Export', icon: Icons.cloud_upload_outlined),
+    'profile': (label: 'Your Profile', icon: Icons.person_outline_rounded),
+    'account_data': (
+      label: 'Account & Data',
+      icon: Icons.manage_accounts_outlined,
+    ),
+    'goals': (label: 'Settings & Goals', icon: Icons.flag_outlined),
+  };
+
+  (String, List<String>) _parseActions() {
+    final keys = <String>[];
+    for (final m in _actionTagPattern.allMatches(message.text)) {
+      final key = m.group(1);
+      if (key != null && _actionMeta.containsKey(key) && !keys.contains(key)) {
+        keys.add(key);
+      }
+    }
+    final cleanText = message.text.replaceAll(_actionTagPattern, '').trim();
+    return (cleanText, keys);
+  }
+
+  List<CategoryEntity> _matchedCategories(String cleanText) {
+    final lower = cleanText.toLowerCase();
     final matched = <CategoryEntity>[];
     for (final cat in categories) {
       if (cat.isArchived) continue;
@@ -2361,8 +2610,8 @@ class _EditorialAssistantMessage extends StatelessWidget {
     return matched.length >= 2 ? matched.take(10).toList() : const [];
   }
 
-  bool _isEmptySpendState() {
-    final lower = message.text.toLowerCase();
+  bool _isEmptySpendState(String cleanText) {
+    final lower = cleanText.toLowerCase();
     return lower.contains('no spending') ||
         lower.contains('no expenses') ||
         lower.contains("can't see any spending") ||
@@ -2374,8 +2623,9 @@ class _EditorialAssistantMessage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.vaultaColors;
-    final matchedCats = _matchedCategories();
-    final showEmptyAction = _isEmptySpendState();
+    final (cleanText, actionKeys) = _parseActions();
+    final matchedCats = _matchedCategories(cleanText);
+    final showEmptyAction = _isEmptySpendState(cleanText) && actionKeys.isEmpty;
 
     return GestureDetector(
       onLongPress: onLongPress,
@@ -2404,9 +2654,45 @@ class _EditorialAssistantMessage extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             _EditorialAiText(
-              text: message.text,
+              text: cleanText,
               animateIn: animateIn,
             ),
+
+            if (actionKeys.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final key in actionKeys)
+                    FilledButton.tonalIcon(
+                      onPressed: () => onAction(key),
+                      style: FilledButton.styleFrom(
+                        backgroundColor:
+                            const Color(0xFF2563EB).withValues(alpha: 0.11),
+                        foregroundColor: const Color(0xFF2563EB),
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius:
+                              BorderRadius.circular(VaultaRadii.pill),
+                        ),
+                      ),
+                      icon: Icon(_actionMeta[key]!.icon, size: 16),
+                      label: Text(
+                        _actionMeta[key]!.label,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
 
             // Rich Category Pill Tags when categories are listed
             if (matchedCats.isNotEmpty) ...[
@@ -2835,6 +3121,8 @@ class _FloatingGlassInputCapsule extends StatelessWidget {
     required this.isFocused,
     required this.loading,
     required this.scanningReceipt,
+    required this.activeBudgetCount,
+    required this.onOpenContext,
     required this.onScanReceipt,
     required this.onSend,
   });
@@ -2845,6 +3133,8 @@ class _FloatingGlassInputCapsule extends StatelessWidget {
   final bool isFocused;
   final bool loading;
   final bool scanningReceipt;
+  final int activeBudgetCount;
+  final VoidCallback onOpenContext;
   final VoidCallback onScanReceipt;
   final VoidCallback onSend;
 
@@ -2852,110 +3142,125 @@ class _FloatingGlassInputCapsule extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.vaultaColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final capsuleBg = isDark
-        ? const Color(0xFF1E293B).withValues(alpha: 0.92)
-        : Colors.white.withValues(alpha: 0.96);
+    final capsuleBg = isDark ? const Color(0xFF1E1E1E) : Colors.white;
     final capsuleBorder = isFocused
-        ? colors.primaryAccent.withValues(alpha: 0.50)
+        ? const Color(0xFF2563EB).withValues(alpha: 0.65)
         : (isDark
             ? Colors.white.withValues(alpha: 0.12)
             : const Color(0xFFE5E7EB));
-    final sendBg = isDark ? colors.primaryAccent : const Color(0xFF111827);
+    const sendBg = Color(0xFF2563EB);
     final iconColor = isDark
         ? Colors.white.withValues(alpha: 0.85)
         : const Color(0xFF374151);
 
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(26),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          constraints: const BoxConstraints(minHeight: 48),
-          padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
-          decoration: BoxDecoration(
-            color: capsuleBg,
-            borderRadius: BorderRadius.circular(26),
-            border: Border.all(color: capsuleBorder, width: 1),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: isDark ? 0.24 : 0.06),
-                blurRadius: 14,
-                offset: const Offset(0, 3),
-              ),
-            ],
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
+      decoration: BoxDecoration(
+        color: capsuleBg,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: capsuleBorder, width: 1),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.28 : 0.06),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
           ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: controller,
+            focusNode: focusNode,
+            textInputAction: TextInputAction.send,
+            minLines: 1,
+            maxLines: 4,
+            style: const TextStyle(fontSize: 15),
+            decoration: InputDecoration(
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              disabledBorder: InputBorder.none,
+              filled: false,
+              hintText: 'What would you like to check?',
+              hintStyle: TextStyle(
+                color: colors.textSecondary.withValues(alpha: 0.78),
+              ),
+              isDense: true,
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+            ),
+            onSubmitted: (_) => onSend(),
+          ),
+          const SizedBox(height: 6),
+          Row(
             children: [
               Tooltip(
-                message: 'Scan Receipt to Add Transaction',
+                message: 'Attach Receipt / Scan Bill OCR',
                 child: InkWell(
-                  customBorder: const CircleBorder(),
+                  borderRadius: BorderRadius.circular(VaultaRadii.pill),
                   onTap: scanningReceipt ? null : onScanReceipt,
-                  child: SizedBox(
-                    width: 36,
-                    height: 36,
+                  child: Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: colors.textSecondary.withValues(alpha: 0.09),
+                      shape: BoxShape.circle,
+                    ),
                     child: Center(
                       child: scanningReceipt
-                          ? SizedBox(
-                              width: 16,
-                              height: 16,
+                          ? const SizedBox(
+                              width: 15,
+                              height: 15,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                color: colors.primaryAccent,
+                                color: Color(0xFF2563EB),
                               ),
                             )
                           : Icon(
                               Icons.add_rounded,
-                              size: 22,
+                              size: 20,
                               color: iconColor,
                             ),
                     ),
                   ),
                 ),
               ),
-              const SizedBox(width: 4),
-              Expanded(
-                child: TextField(
-                  controller: controller,
-                  focusNode: focusNode,
-                  textInputAction: TextInputAction.send,
-                  minLines: 1,
-                  maxLines: 4,
-                  style: const TextStyle(fontSize: 15),
-                  decoration: const InputDecoration(
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    disabledBorder: InputBorder.none,
-                    filled: false,
-                    hintText: 'Ask Vaulta AI',
-                    isDense: true,
-                    contentPadding: EdgeInsets.symmetric(vertical: 8),
+              const SizedBox(width: 8),
+              InkWell(
+                borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                onTap: onOpenContext,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF2563EB).withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(VaultaRadii.pill),
                   ),
-                  onSubmitted: (_) => onSend(),
-                ),
-              ),
-              Tooltip(
-                message: 'Scan Receipt',
-                child: InkWell(
-                  customBorder: const CircleBorder(),
-                  onTap: scanningReceipt ? null : onScanReceipt,
-                  child: SizedBox(
-                    width: 36,
-                    height: 36,
-                    child: Center(
-                      child: Icon(
-                        Icons.document_scanner_outlined,
-                        size: 19,
-                        color: iconColor,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.account_balance_wallet_outlined,
+                        size: 14,
+                        color: Color(0xFF2563EB),
                       ),
-                    ),
+                      const SizedBox(width: 5),
+                      Text(
+                        '$activeBudgetCount Budgets',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF2563EB),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-              const SizedBox(width: 4),
+              const Spacer(),
               Material(
                 color: sendBg,
                 shape: const CircleBorder(),
@@ -2964,8 +3269,8 @@ class _FloatingGlassInputCapsule extends StatelessWidget {
                   customBorder: const CircleBorder(),
                   onTap: loading ? null : onSend,
                   child: SizedBox(
-                    width: 34,
-                    height: 34,
+                    width: 36,
+                    height: 36,
                     child: Center(
                       child: loading
                           ? const SizedBox(
@@ -2987,45 +3292,8 @@ class _FloatingGlassInputCapsule extends StatelessWidget {
               ),
             ],
           ),
-        ),
+        ],
       ),
-    );
-  }
-}
-
-class _MiniStat extends StatelessWidget {
-  const _MiniStat({
-    required this.label,
-    required this.value,
-    required this.color,
-  });
-
-  final String label;
-  final String value;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.vaultaColors;
-    return Column(
-      children: [
-        Text(
-          label,
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: colors.textSecondary,
-                fontSize: 10.5,
-              ),
-        ),
-        const SizedBox(height: 1),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 12.5,
-            fontWeight: FontWeight.w800,
-            color: color,
-          ),
-        ),
-      ],
     );
   }
 }
@@ -3254,6 +3522,370 @@ class _ReceiptScanningOverlay extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _LaunchChoreographyOverlay extends StatelessWidget {
+  const _LaunchChoreographyOverlay({
+    required this.progress,
+    required this.userName,
+    required this.launchOrigin,
+    required this.isDark,
+    this.skipGreeting = false,
+  });
+
+  final double progress;
+  final String userName;
+  final Offset? launchOrigin;
+  final bool isDark;
+  final bool skipGreeting;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final origin = launchOrigin ?? Offset(size.width * 0.85, size.height * 0.1);
+    final align = Alignment(
+      ((origin.dx / size.width) * 2 - 1).clamp(-1.0, 1.0),
+      ((origin.dy / size.height) * 2 - 1).clamp(-1.0, 1.0),
+    );
+
+    // Stage 1: 0.00 - 0.32 (Radial Indigo Wash & Dot-Matrix Pulse)
+    final washIn = Curves.easeOutCubic.transform((progress / 0.28).clamp(0.0, 1.0));
+    final washOut =
+        1.0 - Curves.easeInCubic.transform(((progress - 0.32) / 0.16).clamp(0.0, 1.0));
+    final washAlpha = (washIn * washOut).clamp(0.0, 1.0);
+
+    final sparkleOpacity = progress < 0.32
+        ? Curves.easeOutCubic.transform((progress / 0.14).clamp(0.0, 1.0))
+        : (1.0 - Curves.easeInCubic.transform(((progress - 0.32) / 0.12).clamp(0.0, 1.0)))
+            .clamp(0.0, 1.0);
+
+    // Stage 2: 0.32 - 0.57 (Personalized Greeting)
+    final greetingIn =
+        Curves.easeOutCubic.transform(((progress - 0.30) / 0.18).clamp(0.0, 1.0));
+    // Stage 3: 0.57 - 0.82 (Morph upward & downward)
+    final morphT =
+        Curves.easeInOutCubic.transform(((progress - 0.56) / 0.25).clamp(0.0, 1.0));
+    final greetingFadeOut =
+        1.0 - Curves.easeInCubic.transform(((progress - 0.72) / 0.12).clamp(0.0, 1.0));
+
+    final titleColor = isDark ? Colors.white : const Color(0xFF0F172A);
+    final subtitleColor =
+        isDark ? const Color(0xFF94A3B8) : const Color(0xFF64748B);
+
+    return Stack(
+      children: [
+        if (washAlpha > 0.01)
+          Positioned.fill(
+            child: Opacity(
+              opacity: washAlpha,
+              child: BackdropFilter(
+                filter: ImageFilter.blur(
+                  sigmaX: 12 * washAlpha,
+                  sigmaY: 12 * washAlpha,
+                ),
+                child: Container(
+                  decoration: BoxDecoration(
+                    gradient: RadialGradient(
+                      center: align,
+                      radius: 0.2 + (1.4 * washIn),
+                      colors: [
+                        const Color(0xFF2563EB).withValues(alpha: 0.18),
+                        const Color(0xFF6366F1).withValues(alpha: 0.12),
+                        Colors.transparent,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        if (sparkleOpacity > 0.01)
+          Center(
+            child: Opacity(
+              opacity: sparkleOpacity,
+              child: Transform.scale(
+                scale: 0.85 + (0.25 * washIn),
+                child: CustomPaint(
+                  size: const Size(76, 76),
+                  painter: _DotMatrixSparklePainter(
+                    pulse: (progress / 0.32).clamp(0.0, 1.0),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        if (!skipGreeting && greetingIn > 0.01 && greetingFadeOut > 0.01)
+          Positioned.fill(
+            child: Opacity(
+              opacity: (greetingIn * greetingFadeOut).clamp(0.0, 1.0),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Transform.translate(
+                    offset: Offset(
+                      0,
+                      lerpDouble(8 * (1 - greetingIn), -size.height * 0.36, morphT)!,
+                    ),
+                    child: Transform.scale(
+                      scale: lerpDouble(1.0, 0.78, morphT)!,
+                      child: Text(
+                        'Hi $userName!',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          color: titleColor,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Transform.translate(
+                    offset: Offset(
+                      0,
+                      lerpDouble(32, size.height * 0.34, morphT)!,
+                    ),
+                    child: Text(
+                      'What would you like to check?',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: lerpDouble(18, 15, morphT)!,
+                        fontWeight: FontWeight.w500,
+                        color: subtitleColor,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _DotMatrixSparklePainter extends CustomPainter {
+  const _DotMatrixSparklePainter({required this.pulse});
+
+  final double pulse;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final step = size.width / 6;
+    final converge = Curves.easeOutBack.transform(pulse);
+
+    for (var r = -2; r <= 2; r++) {
+      for (var c = -2; c <= 2; c++) {
+        final manhattan = r.abs() + c.abs();
+        if (manhattan > 2) continue;
+        final spread = lerpDouble(1.35, 0.92, converge)!;
+        final pos = Offset(
+          center.dx + (c * step * spread),
+          center.dy + (r * step * spread),
+        );
+        final dotRadius = manhattan == 0
+            ? 4.2
+            : (manhattan == 1 ? 3.2 : 2.3);
+        final color = Color.lerp(
+          const Color(0xFF6366F1),
+          const Color(0xFF2563EB),
+          (2 - manhattan) / 2,
+        )!;
+        canvas.drawCircle(
+          pos,
+          dotRadius,
+          Paint()..color = color.withValues(alpha: 0.92),
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DotMatrixSparklePainter oldDelegate) =>
+      oldDelegate.pulse != pulse;
+}
+
+class _VaultaSmartRadar extends StatelessWidget {
+  const _VaultaSmartRadar({
+    required this.orbitAnimation,
+    required this.enabled,
+    required this.onAnalyzeCenter,
+    required this.onSelectNode,
+  });
+
+  final Animation<double> orbitAnimation;
+  final bool enabled;
+  final VoidCallback onAnalyzeCenter;
+  final void Function(String label, String prompt) onSelectNode;
+
+  static const _nodes = [
+    (
+      label: 'Budgets',
+      icon: Icons.pie_chart_rounded,
+      prompt: 'Analyze all my active budgets',
+      align: Alignment(-0.84, -0.74),
+      phase: 0.0,
+    ),
+    (
+      label: 'Salary Split',
+      icon: Icons.account_balance_wallet_rounded,
+      prompt: 'Help me plan and split my salary',
+      align: Alignment(0.84, -0.74),
+      phase: 1.5,
+    ),
+    (
+      label: 'Yesterday',
+      icon: Icons.schedule_rounded,
+      prompt: "Summarize yesterday's spending",
+      align: Alignment(-0.84, 0.74),
+      phase: 3.1,
+    ),
+    (
+      label: 'Bills & EMIs',
+      icon: Icons.receipt_long_rounded,
+      prompt: 'Check my upcoming bills and EMI coverage',
+      align: Alignment(0.84, 0.74),
+      phase: 4.7,
+    ),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.vaultaColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final ringColor = const Color(0xFF2563EB).withValues(
+      alpha: isDark ? 0.22 : 0.14,
+    );
+
+    return SizedBox(
+      width: 310,
+      height: 270,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Container(
+            width: 248,
+            height: 248,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: ringColor, width: 1),
+            ),
+          ),
+          Container(
+            width: 174,
+            height: 174,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: const Color(0xFF6366F1).withValues(
+                  alpha: isDark ? 0.24 : 0.16,
+                ),
+                width: 1,
+              ),
+            ),
+          ),
+          AnimatedBuilder(
+            animation: orbitAnimation,
+            builder: (context, _) {
+              final angle = orbitAnimation.value * 2 * math.pi;
+              return Stack(
+                children: [
+                  for (final node in _nodes)
+                    Align(
+                      alignment: node.align,
+                      child: Transform.translate(
+                        offset: Offset(
+                          0,
+                          math.sin(angle + node.phase) * 4.5,
+                        ),
+                        child: GestureDetector(
+                          onTap: enabled
+                              ? () => onSelectNode(node.label, node.prompt)
+                              : null,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 48,
+                                height: 48,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: isDark
+                                      ? const Color(0xFF1E1E1E)
+                                      : Colors.white,
+                                  border: Border.all(
+                                    color: colors.glassBorder
+                                        .withValues(alpha: 0.55),
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: isDark ? 0.26 : 0.06,
+                                      ),
+                                      blurRadius: 12,
+                                      offset: const Offset(0, 4),
+                                    ),
+                                  ],
+                                ),
+                                child: Icon(
+                                  node.icon,
+                                  size: 21,
+                                  color: const Color(0xFF2563EB),
+                                ),
+                              ),
+                              const SizedBox(height: 5),
+                              Text(
+                                node.label,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: colors.textPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+          GestureDetector(
+            onTap: enabled ? onAnalyzeCenter : null,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF2563EB), Color(0xFF6366F1)],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF2563EB).withValues(alpha: 0.34),
+                    blurRadius: 18,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
+              ),
+              child: const Text(
+                'ANALYZE MY MONEY ✦',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.6,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:drift/drift.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../domain/entities/saved_location.dart';
 import '../../domain/entities/savings_goal.dart';
@@ -38,15 +39,23 @@ class CloudSyncService {
     this._profileService, {
     this.receiptStorage,
     this.tigrisStorage,
-  });
+    FlutterSecureStorage? secureStorage,
+  }) : _secureStorage = secureStorage ?? const FlutterSecureStorage();
 
   final db.AppDatabase _db;
   final UserProfileService _profileService;
   final ReceiptStorageService? receiptStorage;
   final TigrisStorageService? tigrisStorage;
+  final FlutterSecureStorage _secureStorage;
+
+  static const String _lastSyncStorageKey = 'vaulta_last_successful_sync_at_v1';
+  static const String _pendingOverwriteUidKey =
+      'vaulta_pending_cloud_overwrite_uid_v1';
 
   bool _isSyncing = false;
   bool _syncPending = false;
+  bool _suppressAutoSync = false;
+  String? _lastKnownAuthUid;
   Future<CloudSyncResult>? _inFlightSync;
   DateTime? _lastSyncCompletedAt;
   Timer? _debounceTimer;
@@ -57,6 +66,19 @@ class CloudSyncService {
 
   bool get isAvailable => Firebase.apps.isNotEmpty;
 
+  /// Temporarily pauses background auto-sync listeners (e.g., during sign-in
+  /// conflict resolution, sign-out, or local data wipe) to prevent race
+  /// conditions and redundant UI rebuilds.
+  void setAutoSyncSuppressed(bool suppressed) {
+    _suppressAutoSync = suppressed;
+    if (suppressed) {
+      _debounceTimer?.cancel();
+      _syncPending = false;
+    } else {
+      _lastKnownAuthUid = _autoSyncAuth?.currentUser?.uid;
+    }
+  }
+
   void startAutoSync(
     CloudAuthService authService, {
     void Function(DateTime syncedAt)? onSynced,
@@ -65,9 +87,16 @@ class CloudSyncService {
     stopAutoSync();
     _autoSyncAuth = authService;
     _autoSyncOnSynced = onSynced;
+    _lastKnownAuthUid = authService.currentUser?.uid;
 
     _authSub = authService.authStateChanges().listen((user) {
-      if (user != null) {
+      if (_suppressAutoSync) {
+        _lastKnownAuthUid = user?.uid;
+        return;
+      }
+      final prevUid = _lastKnownAuthUid;
+      _lastKnownAuthUid = user?.uid;
+      if (user != null && user.uid != prevUid) {
         _runAutoSync(user.uid, onSynced);
       }
     });
@@ -87,21 +116,22 @@ class CloudSyncService {
         _db.appSettings,
       },
     ).watch().listen((_) {
-      if (_isSyncing) {
-        _syncPending = true;
+      if (_suppressAutoSync || _isSyncing) {
         return;
       }
       final lastDone = _lastSyncCompletedAt;
       if (lastDone != null &&
           DateTime.now().difference(lastDone) <
-              const Duration(milliseconds: 500)) {
+              const Duration(milliseconds: 2500)) {
         return;
       }
       final user = authService.currentUser;
       if (user == null) return;
       _debounceTimer?.cancel();
-      _debounceTimer = Timer(const Duration(milliseconds: 600), () {
-        _runAutoSync(user.uid, onSynced);
+      _debounceTimer = Timer(const Duration(milliseconds: 800), () {
+        if (!_suppressAutoSync && !_isSyncing) {
+          _runAutoSync(user.uid, onSynced);
+        }
       });
     });
   }
@@ -168,6 +198,194 @@ class CloudSyncService {
     await (_db.delete(_db.appSettings)
           ..where((s) => s.key.equals(settingsKey)))
         .go();
+  }
+
+  Future<DateTime?> getLastSuccessfulSyncAt() async {
+    try {
+      final raw = await _secureStorage.read(key: _lastSyncStorageKey);
+      if (raw == null || raw.trim().isEmpty) return null;
+      return DateTime.tryParse(raw.trim());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _setLastSuccessfulSyncAt(DateTime time) async {
+    try {
+      await _secureStorage.write(
+        key: _lastSyncStorageKey,
+        value: time.toIso8601String(),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> clearLastSuccessfulSyncAt() async {
+    try {
+      await _secureStorage.delete(key: _lastSyncStorageKey);
+    } catch (_) {}
+  }
+
+  Future<void> setPendingCloudOverwriteUid(String? uid) async {
+    try {
+      if (uid == null || uid.trim().isEmpty) {
+        await _secureStorage.delete(key: _pendingOverwriteUidKey);
+      } else {
+        await _secureStorage.write(
+          key: _pendingOverwriteUidKey,
+          value: uid.trim(),
+        );
+      }
+    } catch (_) {}
+  }
+
+  Future<String?> takePendingCloudOverwriteUid() async {
+    try {
+      final uid = await _secureStorage.read(key: _pendingOverwriteUidKey);
+      if (uid != null && uid.trim().isNotEmpty) {
+        await _secureStorage.delete(key: _pendingOverwriteUidKey);
+        return uid.trim();
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<bool> hasLocalGuestData() async {
+    final accs = await _db.select(_db.accounts).get();
+    if (accs.isNotEmpty) return true;
+    final txs = await _db.select(_db.transactions).get();
+    if (txs.isNotEmpty) return true;
+    final budgets = await _db.select(_db.budgets).get();
+    return budgets.isNotEmpty;
+  }
+
+  Future<bool> hasUnsyncedLocalChanges() async {
+    final lastSync = await getLastSuccessfulSyncAt();
+    final accs = await _db.select(_db.accounts).get();
+    final txs = await _db.select(_db.transactions).get();
+    final budgets = await _db.select(_db.budgets).get();
+    final rules = await _db.select(_db.recurringRules).get();
+    final salaries = await _db.select(_db.salarySchedules).get();
+    final settings = await _db.select(_db.appSettings).get();
+
+    if (lastSync == null) {
+      return accs.isNotEmpty ||
+          txs.isNotEmpty ||
+          budgets.isNotEmpty ||
+          rules.isNotEmpty ||
+          salaries.isNotEmpty;
+    }
+
+    if (accs.any((a) => a.updatedAt.isAfter(lastSync))) return true;
+    if (txs.any(
+      (t) =>
+          t.updatedAt.isAfter(lastSync) ||
+          (t.deletedAt != null && t.deletedAt!.isAfter(lastSync)),
+    )) {
+      return true;
+    }
+    if (budgets.any((b) => b.updatedAt.isAfter(lastSync))) return true;
+    if (rules.any((r) => r.updatedAt.isAfter(lastSync))) return true;
+    if (salaries.any((s) => s.updatedAt.isAfter(lastSync))) return true;
+    if (settings.any((s) => s.updatedAt.isAfter(lastSync))) return true;
+    return false;
+  }
+
+  /// Remaps any local non-default categories that duplicate a canonical default
+  /// category (same lowercase name + type) so merging doesn't duplicate defaults.
+  Future<void> remapDuplicateDefaultCategories() async {
+    final cats = await _db.select(_db.categories).get();
+    final defaultsByKey = <String, db.Category>{};
+    for (final c in cats.where((c) => c.isDefault)) {
+      defaultsByKey['${c.type}:${c.name.trim().toLowerCase()}'] = c;
+    }
+    if (defaultsByKey.isEmpty) return;
+
+    await _db.transaction(() async {
+      for (final c in cats.where((c) => !c.isDefault)) {
+        final key = '${c.type}:${c.name.trim().toLowerCase()}';
+        final canonical = defaultsByKey[key];
+        if (canonical == null || canonical.id == c.id) continue;
+
+        await (_db.update(_db.transactions)
+              ..where((t) => t.categoryId.equals(c.id)))
+            .write(db.TransactionsCompanion(categoryId: Value(canonical.id)));
+        await (_db.update(_db.budgets)
+              ..where((b) => b.categoryId.equals(c.id)))
+            .write(db.BudgetsCompanion(categoryId: Value(canonical.id)));
+        await (_db.update(_db.recurringRules)
+              ..where((r) => r.categoryId.equals(c.id)))
+            .write(db.RecurringRulesCompanion(categoryId: Value(canonical.id)));
+        await (_db.delete(_db.categories)..where((x) => x.id.equals(c.id))).go();
+      }
+    });
+  }
+
+  /// Assigns fresh `updatedAt` timestamps to all local records so a restored
+  /// backup pushes cleanly over older/newer cloud records on the next sync.
+  Future<void> bumpAllUpdatedAt() async {
+    final now = DateTime.now();
+    await _db.transaction(() async {
+      await _db.update(_db.accounts).write(
+            db.AccountsCompanion(updatedAt: Value(now)),
+          );
+      await _db.update(_db.transactions).write(
+            db.TransactionsCompanion(updatedAt: Value(now)),
+          );
+      await _db.update(_db.budgets).write(
+            db.BudgetsCompanion(updatedAt: Value(now)),
+          );
+      await _db.update(_db.recurringRules).write(
+            db.RecurringRulesCompanion(updatedAt: Value(now)),
+          );
+      await _db.update(_db.salarySchedules).write(
+            db.SalarySchedulesCompanion(updatedAt: Value(now)),
+          );
+      await _db.update(_db.appSettings).write(
+            db.AppSettingsCompanion(updatedAt: Value(now)),
+          );
+    });
+  }
+
+  /// Permanently deletes all Firestore subcollections and Tigris receipt objects
+  /// for [uid]. Must be called BEFORE deleting the FirebaseAuth user.
+  Future<void> deleteCloudUserData(String uid) async {
+    if (!isAvailable) return;
+    final root = _userRoot(uid);
+
+    // 1. Delete Tigris receipt objects referenced by Firestore attachments.
+    if (tigrisStorage != null && tigrisStorage!.isConfigured) {
+      final attSnap = await root.collection('attachments').get();
+      for (final doc in attSnap.docs) {
+        final key = doc.data()['remoteKey'] as String?;
+        if (key != null && key.trim().isNotEmpty) {
+          try {
+            await tigrisStorage!.deleteFile(objectKey: key);
+          } catch (_) {}
+        }
+      }
+    }
+
+    // 2. Delete all Firestore user subcollections.
+    const subcollections = [
+      'attachments',
+      'transactions',
+      'budgets',
+      'recurringRules',
+      'salarySchedules',
+      'savedLocations',
+      'savingsGoals',
+      'iouRecords',
+      'accounts',
+      'categories',
+      'profile',
+    ];
+    for (final col in subcollections) {
+      final snap = await root.collection(col).get();
+      for (final doc in snap.docs) {
+        await doc.reference.delete();
+      }
+    }
+    await clearLastSuccessfulSyncAt();
   }
 
   Future<CloudSyncResult> syncAll(String uid) async {
@@ -421,16 +639,36 @@ class CloudSyncService {
 
     for (final t in localTxs) {
       final remote = remoteTxsMap[t.id];
+      final remoteUpdated =
+          remote != null ? _parseNullableDate(remote['updatedAt']) : null;
       if (t.deletedAt != null) {
-        if (remote != null) {
-          await txsRef.doc(t.id).delete();
-          remoteTxsMap.remove(t.id);
+        if (remoteUpdated == null || t.updatedAt.isAfter(remoteUpdated)) {
+          await txsRef.doc(t.id).set({
+            'id': t.id,
+            'type': t.type,
+            'amountMinor': t.amountMinor,
+            'currencyCode': t.currencyCode,
+            'accountId': t.accountId,
+            'destinationAccountId':
+                t.destinationAccountId?.isEmpty == true
+                    ? null
+                    : t.destinationAccountId,
+            'categoryId': t.categoryId?.isEmpty == true ? null : t.categoryId,
+            'description': t.description,
+            'notes': t.notes,
+            'location': t.locationText,
+            'paymentMethod': t.paymentMethod,
+            'tagIds': txTagMap[t.id] ?? const <String>[],
+            'isDeleted': true,
+            'deletedAt': t.deletedAt!.toIso8601String(),
+            'transactionAt': t.transactionAt.toIso8601String(),
+            'createdAt': remote?['createdAt'] ?? t.createdAt.toIso8601String(),
+            'updatedAt': t.updatedAt.toIso8601String(),
+          });
           pushed++;
         }
         continue;
       }
-      final remoteUpdated =
-          remote != null ? _parseNullableDate(remote['updatedAt']) : null;
       if (remoteUpdated == null || t.updatedAt.isAfter(remoteUpdated)) {
         await txsRef.doc(t.id).set({
           'id': t.id,
@@ -1105,10 +1343,12 @@ class CloudSyncService {
           );
     }
 
+      final completedAt = DateTime.now();
+      await _setLastSuccessfulSyncAt(completedAt);
       return CloudSyncResult(
         pushedCount: pushed,
         pulledCount: pulled,
-        syncedAt: DateTime.now(),
+        syncedAt: completedAt,
       );
     } finally {
       _lastSyncCompletedAt = DateTime.now();

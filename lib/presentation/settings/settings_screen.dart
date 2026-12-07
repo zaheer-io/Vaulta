@@ -22,7 +22,9 @@ import '../../domain/entities/category.dart';
 import '../../domain/entities/recurring_rule.dart';
 import '../../domain/entities/transaction_record.dart';
 import '../auth/cloud_auth_screen.dart';
+import '../onboarding/onboarding_screen.dart';
 import '../profile/user_profile_screen.dart';
+import '../splash/splash_screen.dart';
 import 'manage_categories_tags_screen.dart';
 import '../widgets/app_update_dialog.dart';
 import '../widgets/glass_card.dart';
@@ -40,11 +42,38 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _pinEnabled = false;
   bool _biometricEnabled = false;
   bool _busy = false;
+  bool _isOnline = true;
 
   @override
   void initState() {
     super.initState();
     _loadPinState();
+    _refreshConnectivity();
+  }
+
+  Future<bool> _hasNetwork() async {
+    try {
+      final result = await InternetAddress.lookup('firestore.googleapis.com')
+          .timeout(const Duration(seconds: 2));
+      return result.isNotEmpty && result.first.rawAddress.isNotEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _refreshConnectivity() async {
+    if (ref.read(cloudAuthServiceProvider).currentUser == null) return;
+    try {
+      final result = await InternetAddress.lookup('firestore.googleapis.com');
+      final online = result.isNotEmpty && result.first.rawAddress.isNotEmpty;
+      if (mounted && online != _isOnline) {
+        setState(() => _isOnline = online);
+      }
+    } catch (_) {
+      if (mounted && _isOnline) {
+        setState(() => _isOnline = false);
+      }
+    }
   }
 
   Future<void> _loadPinState() async {
@@ -90,7 +119,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 child: Row(
                   children: [
                     Icon(
-                      (_biometricEnabled || _pinEnabled)
+                      (cloudUser != null && _isOnline)
                           ? Icons.verified_user_rounded
                           : Icons.shield_outlined,
                       size: 18,
@@ -99,9 +128,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
-                        (_biometricEnabled || _pinEnabled)
-                            ? 'Local Vault Encrypted • App Lock ON'
-                            : 'Local Vault Encrypted • Offline Mode',
+                        (cloudUser != null && _isOnline)
+                            ? 'End-to-End Encrypted • Cloud Sync On'
+                            : 'Offline Mode • Local Encrypted',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
@@ -306,12 +337,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 children: [
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: _IconBadge(
+                    leading: _MonochromeIcon(
                       icon: Icons.category_outlined,
-                      color: colors.primaryAccent,
+                      color: colors.textPrimary,
                     ),
                     title: const Text('Categories, Labels & Locations'),
-                    subtitle: const Text('Organize icons, tags & time windows'),
+                    subtitle: const Text(
+                      'Icons, tags & time windows',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => Navigator.of(context).push(
                       VaultaPageRoute(
@@ -319,12 +354,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                     ),
                   ),
-                  const Divider(height: 1, indent: 52),
+                  const Divider(height: 1, thickness: 0.5, indent: 52),
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: _IconBadge(
+                    leading: _MonochromeIcon(
                       icon: Icons.lock_outline_rounded,
-                      color: colors.transfer,
+                      color: colors.textPrimary,
                     ),
                     title: const Text('Security & Privacy'),
                     subtitle: Text(
@@ -333,6 +368,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           : (hideBalances
                               ? 'Balances hidden'
                               : 'PIN, biometrics & balance masking'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => Navigator.of(context).push(
@@ -346,15 +383,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                     ),
                   ),
-                  const Divider(height: 1, indent: 52),
+                  const Divider(height: 1, thickness: 0.5, indent: 52),
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: _IconBadge(
+                    leading: _MonochromeIcon(
                       icon: Icons.notifications_none_rounded,
-                      color: colors.warning,
+                      color: colors.textPrimary,
                     ),
                     title: const Text('Notifications & Reminders'),
-                    subtitle: const Text('Salary, bills & budget threshold alerts'),
+                    subtitle: const Text(
+                      'Salary, bills & budget alerts',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => Navigator.of(context).push(
                       VaultaPageRoute(
@@ -364,15 +405,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                     ),
                   ),
-                  const Divider(height: 1, indent: 52),
+                  const Divider(height: 1, thickness: 0.5, indent: 52),
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: _IconBadge(
+                    leading: _MonochromeIcon(
                       icon: Icons.cloud_upload_outlined,
-                      color: colors.income,
+                      color: colors.textPrimary,
                     ),
                     title: const Text('Backup, Restore & Export'),
-                    subtitle: const Text('Full JSON, ZIP archive, CSV & PDF reports'),
+                    subtitle: const Text(
+                      'Encrypted ZIP, JSON, CSV & PDF',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => Navigator.of(context).push(
                       VaultaPageRoute(
@@ -402,55 +447,61 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 children: [
                   SwitchListTile.adaptive(
                     contentPadding: EdgeInsets.zero,
-                    secondary: _IconBadge(
+                    secondary: _MonochromeIcon(
                       icon: Icons.vibration_rounded,
-                      color: colors.primaryAccent,
+                      color: colors.textPrimary,
                     ),
                     title: const Text('Keypad Vibration'),
-                    subtitle: const Text('Haptic feedback when typing amounts'),
+                    subtitle: const Text(
+                      'Haptic feedback when typing amounts',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                     value: ref.watch(hapticFeedbackProvider),
                     onChanged: (v) =>
                         ref.read(hapticFeedbackProvider.notifier).set(v),
                   ),
-                  const Divider(height: 1, indent: 52),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: _IconBadge(
-                      icon: Icons.calendar_view_week_rounded,
-                      color: colors.income,
-                    ),
-                    title: const Text('Week Starts On'),
-                    trailing: DropdownButton<int>(
-                      value: ref.watch(weekStartProvider),
-                      underline: const SizedBox.shrink(),
-                      items: const [
-                        DropdownMenuItem(
-                          value: DateTime.monday,
-                          child: Text('Monday'),
-                        ),
-                        DropdownMenuItem(
-                          value: DateTime.sunday,
-                          child: Text('Sunday'),
-                        ),
-                      ],
-                      onChanged: (v) {
-                        if (v != null) {
-                          ref.read(weekStartProvider.notifier).set(v);
-                        }
-                      },
+                  const Divider(height: 1, thickness: 0.5, indent: 52),
+                  PopupMenuButton<int>(
+                    initialValue: ref.watch(weekStartProvider),
+                    onSelected: (v) =>
+                        ref.read(weekStartProvider.notifier).set(v),
+                    itemBuilder: (ctx) => const [
+                      PopupMenuItem(
+                        value: DateTime.monday,
+                        child: Text('Monday'),
+                      ),
+                      PopupMenuItem(
+                        value: DateTime.sunday,
+                        child: Text('Sunday'),
+                      ),
+                    ],
+                    child: ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: _MonochromeIcon(
+                        icon: Icons.calendar_view_week_rounded,
+                        color: colors.textPrimary,
+                      ),
+                      title: const Text('Week Starts On'),
+                      trailing: _TrailingValuePill(
+                        label: ref.watch(weekStartProvider) == DateTime.sunday
+                            ? 'Sunday'
+                            : 'Monday',
+                      ),
                     ),
                   ),
-                  const Divider(height: 1, indent: 52),
+                  const Divider(height: 1, thickness: 0.5, indent: 52),
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: _IconBadge(
+                    leading: _MonochromeIcon(
                       icon: Icons.currency_rupee_rounded,
-                      color: colors.warning,
+                      color: colors.textPrimary,
                     ),
                     title: const Text('Default Currency'),
-                    trailing: Text(
-                      'INR (₹)',
-                      style: Theme.of(context).textTheme.titleMedium,
+                    trailing: const _TrailingValuePill(label: 'INR (₹)'),
+                    onTap: () => VaultaToast.info(
+                      context,
+                      'Default currency is INR (₹).',
                     ),
                   ),
                 ],
@@ -458,9 +509,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
             const SizedBox(height: 22),
 
-            // 6. Footer: Sign Out (if signed in) & Danger Zone
             // 6. About & Legal
             _SectionLabel('About & Legal'),
+            const SizedBox(height: 8),
             GlassCard(
               level: GlassSurfaceLevel.standard,
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
@@ -468,13 +519,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 children: [
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: _IconBadge(
+                    leading: _MonochromeIcon(
                       icon: Icons.policy_outlined,
-                      color: colors.primaryAccent,
+                      color: colors.textPrimary,
                     ),
                     title: const Text('Privacy Policy & Terms'),
                     subtitle: const Text(
                       'Offline-first storage, sync & data rights',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => Navigator.of(context).push(
@@ -483,15 +536,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                     ),
                   ),
-                  const Divider(height: 1, indent: 56),
+                  const Divider(height: 1, thickness: 0.5, indent: 52),
                   ListTile(
                     contentPadding: EdgeInsets.zero,
-                    leading: _IconBadge(
+                    leading: _MonochromeIcon(
                       icon: Icons.code_rounded,
-                      color: colors.transfer,
+                      color: colors.textPrimary,
                     ),
                     title: const Text('About & Developer'),
-                    subtitle: const Text('Muhammed Zaheer R • v1.0.0'),
+                    subtitle: const Text(
+                      'Muhammed Zaheer R • v1.0.2',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => Navigator.of(context).push(
                       VaultaPageRoute(
@@ -504,86 +561,35 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
             const SizedBox(height: 20),
 
-            if (cloudUser != null) ...[
-              GlassCard(
-                level: GlassSurfaceLevel.standard,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: _IconBadge(
-                    icon: Icons.logout_rounded,
-                    color: colors.danger,
-                  ),
-                  title: Text(
-                    'Sign Out',
-                    style: TextStyle(
-                      color: colors.danger,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  subtitle: Text(
-                    cloudUser.email ?? 'Local data stays on this device',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  onTap: () async {
-                    await ref.read(cloudAuthServiceProvider).signOut();
-                    if (context.mounted) {
-                      VaultaToast.info(
-                        context,
-                        'Signed out. Local data remains on device.',
-                      );
-                    }
-                  },
-                ),
-              ),
-              const SizedBox(height: 12),
-            ],
+            _SectionLabel('Account'),
+            const SizedBox(height: 8),
             GlassCard(
-              dangerGlow: true,
-              level: GlassSurfaceLevel.glass,
-              padding: const EdgeInsets.all(16),
-              child: Row(
-                children: [
-                  _IconBadge(
-                    icon: Icons.delete_forever_rounded,
-                    color: colors.danger,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Erase All Local Data',
-                          style:
-                              Theme.of(context).textTheme.titleMedium?.copyWith(
-                                    color: colors.danger,
-                                    shadows: [
-                                      Shadow(
-                                        color: colors.danger
-                                            .withValues(alpha: 0.45),
-                                        blurRadius: 10,
-                                      ),
-                                    ],
-                                  ),
-                        ),
-                        Text(
-                          'Permanently delete wallets, transactions & budgets',
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
-                      ],
+              level: GlassSurfaceLevel.standard,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: _MonochromeIcon(
+                  icon: Icons.manage_accounts_outlined,
+                  color: colors.textPrimary,
+                ),
+                title: const Text('Account & Data Management'),
+                subtitle: Text(
+                  cloudUser != null
+                      ? 'Sign out, erase local data & delete account'
+                      : 'Erase local device data',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => Navigator.of(context).push(
+                  VaultaPageRoute(
+                    builder: (_) => _AccountDataPage(
+                      onSignOut: _handleSignOut,
+                      onEraseLocal: _deleteAllData,
+                      onDeleteCloud: _deleteCloudAccount,
                     ),
                   ),
-                  TextButton(
-                    style: TextButton.styleFrom(foregroundColor: colors.danger),
-                    onPressed: _deleteAllData,
-                    child: const Text(
-                      'Erase',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                ],
+                ),
               ),
             ),
           ],
@@ -832,28 +838,69 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
 
     if (!mounted) return;
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Replace Local Data?'),
-        content: const Text(
-          'Restoring this verified backup will replace your current local database and receipts.',
+    final cloudUser = ref.read(cloudAuthServiceProvider).currentUser;
+    String? restoreMode;
+    if (cloudUser != null) {
+      restoreMode = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Restore Backup While Signed In'),
+          content: const Text(
+            'You are signed in to Cloud Sync. Should this backup overwrite your cloud data after restart, or sign out and restore locally?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'local_only'),
+              child: const Text('Sign Out & Restore Locally'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, 'overwrite_cloud'),
+              child: const Text('Overwrite Cloud with Backup'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
+      );
+      if (restoreMode == null) return;
+    } else {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Replace Local Data?'),
+          content: const Text(
+            'Restoring this verified backup will replace your current local database and receipts.',
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Restore'),
-          ),
-        ],
-      ),
-    );
-    if (confirm != true) return;
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Restore'),
+            ),
+          ],
+        ),
+      );
+      if (confirm != true) return;
+      restoreMode = 'local_only';
+    }
+
     if (!await _confirmSensitiveAction('Authenticate to restore backup')) {
       return;
+    }
+
+    final syncService = ref.read(cloudSyncServiceProvider);
+    if (cloudUser != null && restoreMode == 'overwrite_cloud') {
+      await syncService.setPendingCloudOverwriteUid(cloudUser.uid);
+    } else {
+      await syncService.setPendingCloudOverwriteUid(null);
+      if (cloudUser != null) {
+        await ref.read(cloudAuthServiceProvider).signOut();
+      }
     }
 
     final dir = await getApplicationDocumentsDirectory();
@@ -869,7 +916,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (mounted) {
       VaultaToast.success(
         context,
-        'Backup restored. Restart Vaulta to reload data.',
+        restoreMode == 'overwrite_cloud'
+            ? 'Backup restored. Restart Vaulta to reload & sync to cloud.'
+            : 'Backup restored. Restart Vaulta to reload data.',
       );
     }
   }
@@ -1076,13 +1125,97 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  Future<void> _handleSignOut(String uid) async {
+    final syncService = ref.read(cloudSyncServiceProvider);
+    syncService.setAutoSyncSuppressed(true);
+    try {
+      final online = await _hasNetwork();
+      if (mounted && online != _isOnline) {
+        setState(() => _isOnline = online);
+      }
+
+      if (!online) {
+        final hasUnsynced = await syncService.hasUnsyncedLocalChanges();
+        if (!mounted) return;
+        final proceed = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('No Internet Connection'),
+            content: Text(
+              hasUnsynced
+                  ? 'You are offline and have unsynced local entries that cannot be backed up right now. Signing out will permanently clear unsynced local data from this device.'
+                  : 'You are currently offline. Signing out will clear cached local data from this device (your synced cloud data remains safe).',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Sign Out & Clear'),
+              ),
+            ],
+          ),
+        );
+        if (proceed != true || !mounted) return;
+      } else {
+        var syncFailed = false;
+        try {
+          await syncService.syncAll(uid).timeout(const Duration(seconds: 6));
+        } catch (_) {
+          syncFailed = true;
+        }
+
+        final hasUnsynced = await syncService.hasUnsyncedLocalChanges();
+        if (syncFailed || hasUnsynced) {
+          if (!mounted) return;
+          final proceed = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: const Text('Unsynced Local Changes'),
+              content: const Text(
+                'Some local entries could not be synced right now. Signing out will clear local data from this device. Continue?',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: const Text('Sign Out & Clear'),
+                ),
+              ],
+            ),
+          );
+          if (proceed != true || !mounted) return;
+        }
+      }
+
+      await ref.read(walletRepositoryProvider).deleteAllLocalData();
+      await ref.read(onboardingCompletedProvider.notifier).reset();
+      await syncService.clearLastSuccessfulSyncAt();
+      await ref.read(cloudAuthServiceProvider).signOut();
+      if (mounted) {
+        VaultaToast.info(context, 'Signed out & local session cleared.');
+        Navigator.of(context).pushAndRemoveUntil(
+          FadePageRoute<void>(page: const OnboardingScreen()),
+          (_) => false,
+        );
+      }
+    } finally {
+      syncService.setAutoSyncSuppressed(false);
+    }
+  }
+
   Future<void> _deleteAllData() async {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete All Local Data?'),
         content: const Text(
-          'This permanently erases all wallets, transactions, budgets, and schedules from this device.',
+          'This permanently erases all wallets, transactions, budgets, and schedules from this device and signs you out. Cloud data remains safe.',
         ),
         actions: [
           TextButton(
@@ -1102,8 +1235,105 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       )) {
         return;
       }
+      final syncService = ref.read(cloudSyncServiceProvider);
+      syncService.setAutoSyncSuppressed(true);
+      try {
+        await ref.read(walletRepositoryProvider).deleteAllLocalData();
+        await ref.read(onboardingCompletedProvider.notifier).reset();
+        await syncService.clearLastSuccessfulSyncAt();
+        if (ref.read(cloudAuthServiceProvider).currentUser != null) {
+          await ref.read(cloudAuthServiceProvider).signOut();
+        }
+        if (mounted) {
+          Navigator.of(context).pushAndRemoveUntil(
+            FadePageRoute<void>(page: const OnboardingScreen()),
+            (_) => false,
+          );
+        }
+      } finally {
+        syncService.setAutoSyncSuppressed(false);
+      }
+    }
+  }
+
+  Future<void> _deleteCloudAccount(String uid) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Cloud Account Permanently?'),
+        content: const Text(
+          'This will permanently delete your Firebase account, all cloud backups, all receipt files, and all local data on this device. This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete Permanently'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+
+    final pwdCtrl = TextEditingController();
+    final password = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Confirm Password'),
+        content: TextField(
+          controller: pwdCtrl,
+          obscureText: true,
+          decoration: const InputDecoration(
+            labelText: 'Account Password',
+            hintText: 'Enter your password to confirm',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, pwdCtrl.text),
+            child: const Text('Confirm & Delete'),
+          ),
+        ],
+      ),
+    );
+    pwdCtrl.dispose();
+    if (password == null || password.isEmpty) return;
+
+    final syncService = ref.read(cloudSyncServiceProvider);
+    syncService.setAutoSyncSuppressed(true);
+    try {
+      final auth = ref.read(cloudAuthServiceProvider);
+      await auth.reauthenticateWithPassword(password);
+      await syncService.deleteCloudUserData(uid);
+      await auth.deleteCurrentUser();
       await ref.read(walletRepositoryProvider).deleteAllLocalData();
-      if (mounted) Navigator.pop(context);
+      await ref.read(onboardingCompletedProvider.notifier).reset();
+      if (mounted) {
+        VaultaToast.success(
+          context,
+          'Cloud account and local data permanently deleted.',
+        );
+        Navigator.of(context).pushAndRemoveUntil(
+          FadePageRoute<void>(page: const OnboardingScreen()),
+          (_) => false,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        VaultaToast.error(context, 'Could not delete account: $e');
+      }
+    } finally {
+      syncService.setAutoSyncSuppressed(false);
     }
   }
 }
@@ -1230,6 +1460,64 @@ class _SegmentOption extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _MonochromeIcon extends StatelessWidget {
+  const _MonochromeIcon({required this.icon, required this.color});
+
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 36,
+      height: 36,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: color.withValues(alpha: 0.12)),
+      ),
+      child: Icon(icon, color: color.withValues(alpha: 0.85), size: 18),
+    );
+  }
+}
+
+class _TrailingValuePill extends StatelessWidget {
+  const _TrailingValuePill({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.vaultaColors;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          decoration: BoxDecoration(
+            color: colors.textSecondary.withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(VaultaRadii.pill),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: colors.textPrimary,
+            ),
+          ),
+        ),
+        const SizedBox(width: 4),
+        Icon(
+          Icons.chevron_right_rounded,
+          color: colors.textSecondary,
+          size: 20,
+        ),
+      ],
     );
   }
 }
@@ -2214,7 +2502,7 @@ class _AboutDeveloperPage extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Vaulta • v1.0.0',
+                          'Vaulta • v1.0.2',
                           style:
                               Theme.of(context).textTheme.titleSmall?.copyWith(
                                     fontWeight: FontWeight.w800,
@@ -2356,4 +2644,218 @@ class _GitHubMarkPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+class _AccountDataPage extends ConsumerStatefulWidget {
+  const _AccountDataPage({
+    required this.onSignOut,
+    required this.onEraseLocal,
+    required this.onDeleteCloud,
+  });
+
+  final Future<void> Function(String uid) onSignOut;
+  final Future<void> Function() onEraseLocal;
+  final Future<void> Function(String uid) onDeleteCloud;
+
+  @override
+  ConsumerState<_AccountDataPage> createState() => _AccountDataPageState();
+}
+
+class _AccountDataPageState extends ConsumerState<_AccountDataPage> {
+  bool _signingOut = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.vaultaColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cloudUser = ref.watch(cloudUserStreamProvider).value;
+    final roseBg = isDark ? const Color(0xFF2B1218) : const Color(0xFFFFF1F2);
+    final roseBorder = colors.danger.withValues(alpha: isDark ? 0.40 : 0.28);
+
+    return VaultaBackdrop(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(title: const Text('Account & Data')),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+          children: [
+            if (cloudUser != null) ...[
+              _SectionLabel('Cloud Session'),
+              const SizedBox(height: 8),
+              GlassCard(
+                level: GlassSurfaceLevel.standard,
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        _MonochromeIcon(
+                          icon: Icons.cloud_done_outlined,
+                          color: colors.textPrimary,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Signed In',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleSmall
+                                    ?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                              Text(
+                                cloudUser.email ?? 'Active Cloud Account',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: _signingOut
+                            ? null
+                            : () async {
+                                setState(() => _signingOut = true);
+                                try {
+                                  await widget.onSignOut(cloudUser.uid);
+                                } finally {
+                                  if (mounted) {
+                                    setState(() => _signingOut = false);
+                                  }
+                                }
+                              },
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: colors.textPrimary,
+                          side: BorderSide(
+                            color: colors.glassBorder.withValues(alpha: 0.6),
+                          ),
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(
+                            borderRadius:
+                                BorderRadius.circular(VaultaRadii.pill),
+                          ),
+                        ),
+                        icon: _signingOut
+                            ? SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: colors.textPrimary,
+                                ),
+                              )
+                            : const Icon(Icons.logout_rounded, size: 18),
+                        label: Text(
+                          _signingOut ? 'Signing out...' : 'Sign Out',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+            ],
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+              decoration: BoxDecoration(
+                color: roseBg,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: roseBorder, width: 1),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'DANGER ZONE',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.9,
+                      color: colors.danger,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: _IconBadge(
+                      icon: Icons.delete_forever_rounded,
+                      color: colors.danger,
+                    ),
+                    title: Text(
+                      'Erase All Local Data',
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                            color: colors.danger,
+                            fontWeight: FontWeight.w700,
+                          ),
+                    ),
+                    subtitle: const Text(
+                      'Wipe this device & sign out',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: TextButton(
+                      style:
+                          TextButton.styleFrom(foregroundColor: colors.danger),
+                      onPressed: widget.onEraseLocal,
+                      child: const Text(
+                        'Erase',
+                        style: TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                  if (cloudUser != null) ...[
+                    Divider(
+                      height: 1,
+                      thickness: 0.5,
+                      indent: 52,
+                      color: roseBorder,
+                    ),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: _IconBadge(
+                        icon: Icons.no_accounts_rounded,
+                        color: colors.danger,
+                      ),
+                      title: Text(
+                        'Delete Cloud Account',
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                              color: colors.danger,
+                              fontWeight: FontWeight.w700,
+                            ),
+                      ),
+                      subtitle: const Text(
+                        'Permanently delete cloud backup & login',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: TextButton(
+                        style: TextButton.styleFrom(
+                          foregroundColor: colors.danger,
+                        ),
+                        onPressed: () => widget.onDeleteCloud(cloudUser.uid),
+                        child: const Text(
+                          'Delete',
+                          style: TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

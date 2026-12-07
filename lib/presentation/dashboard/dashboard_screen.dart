@@ -25,10 +25,68 @@ import '../widgets/glass_card.dart';
 import '../widgets/money_text.dart';
 import 'dashboard_enhancements.dart';
 
-class DashboardScreen extends ConsumerWidget {
+class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key, this.onNavigateToTab});
 
   final ValueChanged<int>? onNavigateToTab;
+
+  @override
+  ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends ConsumerState<DashboardScreen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _revealCtrl;
+  DateTime _selectedMonth = DateTime(DateTime.now().year, DateTime.now().month);
+
+  @override
+  void initState() {
+    super.initState();
+    _revealCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 400),
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (MediaQuery.maybeDisableAnimationsOf(context) == true) {
+        _revealCtrl.value = 1.0;
+      } else {
+        _revealCtrl.forward();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _revealCtrl.dispose();
+    super.dispose();
+  }
+
+  Widget _staggerSection(double begin, double end, Widget child) {
+    final disableAnim = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (disableAnim) return child;
+    final anim = CurvedAnimation(
+      parent: _revealCtrl,
+      curve: Interval(begin, end, curve: Curves.easeOutCubic),
+    );
+    return AnimatedBuilder(
+      animation: anim,
+      builder: (_, c) => Opacity(
+        opacity: anim.value,
+        child: Transform.translate(
+          offset: Offset(0, 16 * (1 - anim.value)),
+          child: c,
+        ),
+      ),
+      child: child,
+    );
+  }
+
+  void _cycleMonth(int delta) {
+    setState(() {
+      _selectedMonth = DateTime(_selectedMonth.year, _selectedMonth.month + delta);
+    });
+  }
 
   void _openAddOrWarn(
     BuildContext context,
@@ -73,7 +131,7 @@ class DashboardScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final colors = context.vaultaColors;
     final accountsAsync = ref.watch(accountsWithBalanceProvider);
     final txsAsync = ref.watch(transactionsStreamProvider);
@@ -85,6 +143,8 @@ class DashboardScreen extends ConsumerWidget {
     }
 
     final accountsWithBal = accountsAsync.value ?? const [];
+    final activeWalletCount =
+        accountsWithBal.where((e) => !e.account.isArchived).length;
     final allTxs = txsAsync.value ?? const <TransactionRecord>[];
     final categories = catsAsync.value ?? const <CategoryEntity>[];
 
@@ -100,8 +160,8 @@ class DashboardScreen extends ConsumerWidget {
     }
 
     final now = DateTime.now();
-    final monthStart = VaultaDateUtils.startOfMonth(now);
-    final monthEnd = VaultaDateUtils.endOfMonth(now);
+    final monthStart = VaultaDateUtils.startOfMonth(_selectedMonth);
+    final monthEnd = VaultaDateUtils.endOfMonth(_selectedMonth);
     final monthTxs = AnalyticsCalculator.filterByRange(allTxs, monthStart, monthEnd);
     final cashflow = BalanceCalculator.computeCashflow(monthTxs);
     final incomeCount = monthTxs
@@ -120,152 +180,417 @@ class DashboardScreen extends ConsumerWidget {
         .where((s) => s.budget.budgetType == BudgetType.monthlyOverall)
         .firstOrNull;
     final hour = now.hour;
-    final greeting = hour < 12
+    final greeting = hour >= 5 && hour < 12
         ? 'Good morning'
-        : hour < 17
+        : hour >= 12 && hour < 17
             ? 'Good afternoon'
-            : 'Good evening';
+            : hour >= 17 && hour < 22
+                ? 'Good evening'
+                : 'Good late night';
+
+    final maxBudgetUsage = budgetStatuses.isEmpty
+        ? 0.0
+        : budgetStatuses
+            .map((b) => b.usagePercent)
+            .reduce((a, b) => a > b ? a : b);
+    final anyOverBudget = budgetStatuses.any((b) => b.isOverBudget);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 120),
       children: [
         // Compact User Profile Greeting
-        InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: () => Navigator.of(context).push(
-            VaultaPageRoute(builder: (_) => const UserProfileScreen()),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              children: [
-                CircleAvatar(
-                  radius: 20,
-                  backgroundColor: Color(profile.avatarColor),
-                  child: Text(
-                    profile.initials,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 13,
+        _staggerSection(
+          0.0,
+          0.55,
+          InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: () => Navigator.of(context).push(
+              VaultaPageRoute(builder: (_) => const UserProfileScreen()),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 20,
+                    backgroundColor: Color(profile.avatarColor),
+                    child: Text(
+                      profile.initials,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 13,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '$greeting, ${profile.displayName}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      Text(
-                        profile.tagline,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '$greeting, ${profile.displayName}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        Text(
+                          profile.tagline,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  color: colors.textSecondary,
-                ),
-              ],
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: colors.textSecondary,
+                  ),
+                ],
+              ),
             ),
           ),
         ),
         const SizedBox(height: 12),
         // Metallic Deep-Navy -> Electric-Blue -> Slate Hero Balance Card
-        GlassCard(
-          elevated: true,
-          borderRadius: VaultaRadii.featureCard,
-          padding: const EdgeInsets.all(22),
-          gradientColors: const [
-            Color(0xFF1E40AF),
-            Color(0xFF2878F0),
-            Color(0xFF0F172A),
-          ],
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
+        _staggerSection(
+          0.12,
+          0.72,
+          GlassCard(
+            elevated: true,
+            borderRadius: VaultaRadii.featureCard,
+            padding: const EdgeInsets.all(22),
+            gradientColors: const [
+              Color(0xFF1E40AF),
+              Color(0xFF2563EB),
+              Color(0xFF0F172A),
+            ],
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      'Total Balance',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            color: Colors.white.withValues(alpha: 0.88),
+                          ),
+                    ),
+                    const Spacer(),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          GestureDetector(
+                            onTap: () => _cycleMonth(-1),
+                            child: const Icon(
+                              Icons.chevron_left_rounded,
+                              color: Colors.white,
+                              size: 16,
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: Text(
+                              DateFormat('MMM yyyy').format(_selectedMonth),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          GestureDetector(
+                            onTap: () => _cycleMonth(1),
+                            child: const Icon(
+                              Icons.chevron_right_rounded,
+                              color: Colors.white,
+                              size: 16,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () =>
+                          ref.read(privacyHideBalancesProvider.notifier).toggle(),
+                      icon: Icon(
+                        hideBalances
+                            ? Icons.visibility_off_rounded
+                            : Icons.visibility_rounded,
+                        color: Colors.white,
+                        size: 20,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                MoneyText(
+                  minorUnits: totalAssets,
+                  masked: hideBalances,
+                  deemphasizeDecimals: true,
+                  style: Theme.of(context).textTheme.headlineLarge?.copyWith(
+                        color: Colors.white,
+                        fontSize: 34,
+                      ),
+                ),
+                if (totalLiabilities > 0) ...[
+                  const SizedBox(height: 4),
                   Text(
-                    'Total Balance',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          color: Colors.white.withValues(alpha: 0.88),
-                        ),
-                  ),
-                  IconButton(
-                    visualDensity: VisualDensity.compact,
-                    onPressed: () =>
-                        ref.read(privacyHideBalancesProvider.notifier).toggle(),
-                    icon: Icon(
-                      hideBalances
-                          ? Icons.visibility_off_rounded
-                          : Icons.visibility_rounded,
-                      color: Colors.white,
-                      size: 20,
+                    'Net Worth: ${hideBalances ? Money.masked() : Money.format(totalAssets - totalLiabilities)}',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      color: Colors.white.withValues(alpha: 0.85),
                     ),
                   ),
                 ],
-              ),
-              const SizedBox(height: 4),
-              MoneyText(
-                minorUnits: totalAssets,
-                masked: hideBalances,
-                deemphasizeDecimals: true,
-                style: Theme.of(context).textTheme.headlineLarge?.copyWith(
-                      color: Colors.white,
-                      fontSize: 34,
+                const SizedBox(height: 6),
+                NetWorthSparkline(
+                  allTxs: allTxs,
+                  currentNetWorthMinor: totalAssets - totalLiabilities,
+                  hideBalances: hideBalances,
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _HeroActionButton(
+                        label: 'Add Income',
+                        icon: Icons.arrow_downward_rounded,
+                        onTap: () => _openAddOrWarn(
+                          context,
+                          accountsWithBal.any((e) => !e.account.isArchived),
+                          TransactionType.income,
+                        ),
+                      ),
                     ),
-              ),
-              if (totalLiabilities > 0) ...[
-                const SizedBox(height: 4),
-                Text(
-                  'Net Worth: ${hideBalances ? Money.masked() : Money.format(totalAssets - totalLiabilities)}',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                    color: Colors.white.withValues(alpha: 0.85),
-                  ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: _HeroActionButton(
+                        label: 'Add Expense',
+                        icon: Icons.arrow_upward_rounded,
+                        onTap: () => _openAddOrWarn(
+                          context,
+                          accountsWithBal.any((e) => !e.account.isArchived),
+                          TransactionType.expense,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
-              const SizedBox(height: 6),
-              NetWorthSparkline(
-                allTxs: allTxs,
-                currentNetWorthMinor: totalAssets - totalLiabilities,
-                hideBalances: hideBalances,
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+
+        // Bento "Overview" Grid: Full-width Accounts/Wallets + 2-column Reports & Budgets
+        _staggerSection(
+          0.25,
+          0.90,
+          Column(
+            children: [
+              GlassCard(
+                onTap: () => widget.onNavigateToTab?.call(1),
+                level: GlassSurfaceLevel.standard,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: colors.primaryAccent.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Icon(
+                        Icons.account_balance_wallet_rounded,
+                        color: colors.primaryAccent,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Accounts & Wallets',
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleSmall
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          Text(
+                            '$activeWalletCount active ${activeWalletCount == 1 ? 'wallet' : 'wallets'}',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      hideBalances
+                          ? Money.masked()
+                          : Money.format(totalAssets - totalLiabilities,
+                              trimTrailingZeroDecimals: true),
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: colors.textPrimary,
+                          ),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: colors.textSecondary,
+                      size: 18,
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 10),
               Row(
                 children: [
                   Expanded(
-                    child: _HeroActionButton(
-                      label: 'Add Income',
-                      icon: Icons.arrow_downward_rounded,
-                      onTap: () => _openAddOrWarn(
-                        context,
-                        accountsWithBal.any((e) => !e.account.isArchived),
-                        TransactionType.income,
+                    child: GlassCard(
+                      onTap: () => Navigator.of(context).push(
+                        VaultaPageRoute(builder: (_) => const InsightsScreen()),
+                      ),
+                      level: GlassSurfaceLevel.standard,
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.bar_chart_rounded,
+                                size: 17,
+                                color: colors.primaryAccent,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Reports',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleSmall
+                                    ?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          Builder(
+                            builder: (_) {
+                              final totalFlow = cashflow.totalIncomeMinor +
+                                  cashflow.totalExpenseMinor;
+                              final incFrac = totalFlow > 0
+                                  ? (cashflow.totalIncomeMinor / totalFlow)
+                                      .clamp(0.08, 0.92)
+                                  : 0.5;
+                              return ClipRRect(
+                                borderRadius: BorderRadius.circular(999),
+                                child: SizedBox(
+                                  height: 7,
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        flex: (incFrac * 100).round(),
+                                        child: Container(color: colors.income),
+                                      ),
+                                      Expanded(
+                                        flex: ((1 - incFrac) * 100).round(),
+                                        child: Container(color: colors.expense),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            hideBalances
+                                ? 'Income vs Expense'
+                                : '+${Money.format(cashflow.totalIncomeMinor, trimTrailingZeroDecimals: true)} / -${Money.format(cashflow.totalExpenseMinor, trimTrailingZeroDecimals: true)}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelSmall
+                                ?.copyWith(color: colors.textSecondary),
+                          ),
+                        ],
                       ),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: _HeroActionButton(
-                      label: 'Add Expense',
-                      icon: Icons.arrow_upward_rounded,
-                      onTap: () => _openAddOrWarn(
-                        context,
-                        accountsWithBal.any((e) => !e.account.isArchived),
-                        TransactionType.expense,
+                    child: GlassCard(
+                      onTap: () => widget.onNavigateToTab?.call(2),
+                      level: GlassSurfaceLevel.standard,
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.pie_chart_rounded,
+                                size: 17,
+                                color: anyOverBudget
+                                    ? colors.expense
+                                    : colors.income,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                'Budgets',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleSmall
+                                    ?.copyWith(fontWeight: FontWeight.w700),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(999),
+                            child: LinearProgressIndicator(
+                              value: (maxBudgetUsage / 100).clamp(0.0, 1.0),
+                              minHeight: 7,
+                              backgroundColor:
+                                  colors.textSecondary.withValues(alpha: 0.14),
+                              color: anyOverBudget
+                                  ? colors.expense
+                                  : colors.primaryAccent,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            budgetStatuses.isEmpty
+                                ? 'No budgets yet'
+                                : (anyOverBudget
+                                    ? '${budgetStatuses.length} active • ${maxBudgetUsage.toStringAsFixed(0)}% spent'
+                                    : '${budgetStatuses.length} active • All on track'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelSmall
+                                ?.copyWith(color: colors.textSecondary),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -420,7 +745,7 @@ class DashboardScreen extends ConsumerWidget {
                   horizontal: 14,
                   vertical: 10,
                 ),
-                onTap: () => onNavigateToTab?.call(2),
+                onTap: () => widget.onNavigateToTab?.call(2),
                 child: Row(
                   children: [
                     Icon(
@@ -628,7 +953,7 @@ class DashboardScreen extends ConsumerWidget {
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               TextButton(
-                onPressed: () => onNavigateToTab?.call(3),
+                onPressed: () => widget.onNavigateToTab?.call(3),
                 child: const Text('View All'),
               ),
             ],

@@ -180,8 +180,12 @@ class _VaultaShellState extends ConsumerState<VaultaShell>
             Padding(
               padding: const EdgeInsets.only(right: 4),
               child: GestureDetector(
-                onTap: () => Navigator.of(context).push(
-                  VaultaPageRoute(builder: (_) => const VaultaAiScreen()),
+                onTapDown: (details) => Navigator.of(context).push(
+                  VaultaPageRoute(
+                    builder: (_) => VaultaAiScreen(
+                      launchOrigin: details.globalPosition,
+                    ),
+                  ),
                 ),
                 child: Container(
                   padding: const EdgeInsets.symmetric(

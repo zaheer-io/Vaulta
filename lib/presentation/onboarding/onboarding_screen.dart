@@ -144,7 +144,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                             Row(
                               children: [
                                 const Hero(
-                                  tag: 'vaulta_logo',
+                                  tag: 'vaulta_brand_logo',
                                   child: VaultaLogo(size: 30),
                                 ),
                                 const SizedBox(width: 10),

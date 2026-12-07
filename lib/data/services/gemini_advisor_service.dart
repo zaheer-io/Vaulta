@@ -471,6 +471,7 @@ class GeminiAdvisorService {
     List<TagEntity> tags = const [],
     List<SavedLocation> savedLocations = const [],
     Map<String, List<String>> txTagIds = const {},
+    String appSettingsContext = '',
     DateTime? nowOverride,
   }) {
     final now = nowOverride ?? DateTime.now();
@@ -649,6 +650,9 @@ class GeminiAdvisorService {
           .join('; ');
       buf.writeln('Salary Schedules: $salText');
     }
+    if (appSettingsContext.trim().isNotEmpty) {
+      buf.writeln('App Settings & State: ${appSettingsContext.trim()}');
+    }
     if (categories.isNotEmpty) {
       final expCats = categories
           .where((c) => !c.isArchived && c.type == 'expense')
@@ -807,6 +811,7 @@ class GeminiAdvisorService {
     List<TagEntity> tags = const [],
     List<SavedLocation> savedLocations = const [],
     Map<String, List<String>> txTagIds = const {},
+    String appSettingsContext = '',
     DateTime? nowOverride,
   }) {
     final now = nowOverride ?? DateTime.now();
@@ -982,22 +987,29 @@ class GeminiAdvisorService {
       {
         'role': 'system',
         'content':
-            'You are Vaulta AI, a smart personal finance assistant inside the Vaulta wallet app. '
-                'Respond naturally to the user\'s message. '
-                'If the user only says hi/hello or makes casual small talk, greet them briefly and ask how you can help — do NOT dump a full financial report unless asked. '
-                'When the user asks about their finances, salary, budgets (including yesterday/last day), bills, or spending at a specific shop/place, '
-                'use ONLY the exact numbers in LIVE USER SNAPSHOT and TARGETED QUERY DATA. '
-                'When the user asks how or where to perform an action in Vaulta, guide them using the exact screen path from APP ROUTES MAP. '
-                '$styleHint '
-                'Format cleanly with **bold headings** and `- ` bullets.\n\n'
-                'APP ROUTES MAP:\n'
-                '- /settings/backup -> "Settings & Privacy > Backup, Restore & Export"\n'
-                '- /settings/alerts -> "Settings & Privacy > Budget Threshold Alerts & Quiet Hours"\n'
-                '- /settings/categories -> "Settings & Privacy > Manage Categories & Labels"\n'
-                '- /budgets/create -> "Budget > Create New Budget"\n'
-                '- /transactions/add -> "Add Transaction (Income / Expense)"\n'
-                '- /wallets -> "Wallets & Accounts"\n'
-                '- /activity/recurring -> "Activity > Salary & Recurring"\n\n'
+            'You are Vaulta AI, a strictly scoped personal finance and math assistant inside the Vaulta wallet app.\n'
+                'STRICT DOMAIN RULE: You MUST ONLY answer queries about personal finance, expenses, income, budgets, wallets, bills/EMIs, savings goals, IOUs, financial math/calculations, and Vaulta app settings/navigation. '
+                'If the user asks anything outside this scope (general trivia, coding, stories, politics, random chat, or unusual non-financial requests), DO NOT answer it — reply ONLY with: '
+                '"I can only help with Vaulta personal finance, expenses, budgets, financial math, and app settings/navigation."\n'
+                'NO AUTO-ENTRY RULE: Never claim you automatically created or edited any transaction, category, wallet, or budget. Instead, give clear instructions and include the matching [[action:...]] tag(s) at the very end of your reply so the user gets tappable buttons.\n'
+                'DATA & GREETING RULE: If the user only says hi/hello, greet briefly and ask what finance or math task they need. '
+                'For financial questions, use ONLY exact numbers from LIVE USER SNAPSHOT and TARGETED QUERY DATA. '
+                '$styleHint Format cleanly with **bold headings** and `- ` bullets.\n\n'
+                'COMPLETE APP ROUTES & SETTINGS MAP:\n'
+                '- Add Expense: "Tap + on the bottom bar > Expense" -> [[action:add_expense]]\n'
+                '- Add Income: "Tap + on the bottom bar > Income" -> [[action:add_income]]\n'
+                '- Transfer Between Wallets: "Tap + on the bottom bar > Transfer" -> [[action:add_transfer]]\n'
+                '- Scan Receipt (OCR): "In Vaulta AI, tap + in the input box" -> [[action:scan_receipt]]\n'
+                '- Add/Edit Categories, Labels/Tags & Saved Locations: "Settings & Privacy > Categories, Labels & Locations" -> [[action:manage_categories]]\n'
+                '- Wallets & Accounts (add/edit/archive): "Bottom nav > Wallets" -> [[action:wallets]]\n'
+                '- Budgets (create/edit/alerts): "Bottom nav > Budget" -> [[action:budgets]]\n'
+                '- Salary Schedules & Recurring Bills/EMIs: "Activity > Salary & Recurring" -> [[action:recurring]]\n'
+                '- Savings Goals & Split/IOUs: "Dashboard > Goals & Splits" -> [[action:goals]]\n'
+                '- Change AI Model / OpenRouter & Groq API Keys / Response Style: "Vaulta AI > Top Model Pill > Vaulta AI Settings" -> [[action:ai_settings]]\n'
+                '- Settings & Privacy (Theme, PIN/Biometrics, Hide Balances, Week Start, Currency, Notifications): "Top-right Settings icon" -> [[action:settings]]\n'
+                '- Backup, Restore & Export (ZIP, JSON, CSV, PDF): "Settings & Privacy > Backup, Restore & Export" -> [[action:backup]]\n'
+                '- Your Profile (Avatar, Name, Role): "Settings & Privacy > Profile Card" -> [[action:profile]]\n'
+                '- Sign Out / Erase Local Data / Delete Cloud Account: "Settings & Privacy > Account & Data Management" -> [[action:account_data]]\n\n'
                 'LIVE USER SNAPSHOT:\n${snapshot.compactPromptContext}$extraContext',
       },
       for (final msg in trimmedHistory)

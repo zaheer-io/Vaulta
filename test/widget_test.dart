@@ -240,8 +240,8 @@ void main() {
     await tester.tap(find.byTooltip('Settings & Privacy'));
     await tester.pumpAndSettle();
     expect(find.text('Settings & Privacy'), findsOneWidget);
-    expect(find.text('Local Vault Encrypted • Offline Mode'), findsOneWidget);
-    await tester.tap(find.text('Local Vault Encrypted • Offline Mode'));
+    expect(find.text('Offline Mode • Local Encrypted'), findsOneWidget);
+    await tester.tap(find.text('Offline Mode • Local Encrypted'));
     await tester.pumpAndSettle();
     expect(find.text('Privacy & Local Vault'), findsOneWidget);
   });

@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/providers/app_providers.dart';
 import '../../core/theme/vaulta_theme.dart';
 import '../../core/theme/vaulta_tokens.dart';
-import '../../core/utils/money.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/vaulta_toast.dart';
 
@@ -33,11 +32,13 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
   final _formKey = GlobalKey<FormState>();
   late final TextEditingController _nameCtrl;
   late final TextEditingController _taglineCtrl;
-  late final TextEditingController _goalCtrl;
   late final AnimationController _entranceCtrl;
 
   late int _avatarIconIndex;
   bool _saving = false;
+  bool _customRoleActive = false;
+  static const Color _royalBlue = Color(0xFF2563EB);
+  static const Color _royalBlueDeep = Color(0xFF1E40AF);
 
   static const List<_BuiltInAvatarOption> _builtInAvatars = [
     _BuiltInAvatarOption(
@@ -101,13 +102,11 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
     final profile = ref.read(userProfileProvider);
     _nameCtrl = TextEditingController(text: profile.displayName);
     _taglineCtrl = TextEditingController(text: profile.tagline);
-    _goalCtrl = TextEditingController(
-      text: profile.monthlySavingsGoalMinor > 0
-          ? (profile.monthlySavingsGoalMinor / 100).toStringAsFixed(0)
-          : '',
-    );
     _avatarIconIndex =
         profile.avatarIconIndex.clamp(0, _builtInAvatars.length - 1);
+    final initialRole = profile.tagline.trim();
+    _customRoleActive =
+        initialRole.isNotEmpty && !_taglinePresets.contains(initialRole);
   }
 
   @override
@@ -115,7 +114,6 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
     _entranceCtrl.dispose();
     _nameCtrl.dispose();
     _taglineCtrl.dispose();
-    _goalCtrl.dispose();
     super.dispose();
   }
 
@@ -130,11 +128,6 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
     if (!_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
     try {
-      var goalMinor = 0;
-      final goalRaw = _goalCtrl.text.trim();
-      if (goalRaw.isNotEmpty) {
-        goalMinor = Money.parseToMinor(goalRaw);
-      }
       final current = ref.read(userProfileProvider);
       final selectedAvatar = _builtInAvatars[_avatarIconIndex];
       final updated = current.copyWith(
@@ -144,7 +137,6 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
             : _taglineCtrl.text.trim(),
         avatarColor: selectedAvatar.color,
         avatarIconIndex: _avatarIconIndex,
-        monthlySavingsGoalMinor: goalMinor,
       );
       await ref.read(userProfileProvider.notifier).updateProfile(updated);
       if (mounted) {
@@ -177,407 +169,479 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
         : _taglineCtrl.text.trim();
     final selectedAvatar = _builtInAvatars[_avatarIconIndex];
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return VaultaBackdrop(
       child: Scaffold(
         backgroundColor: Colors.transparent,
         appBar: AppBar(title: const Text('Your Profile')),
-        body: SafeArea(
-          child: Form(
-            key: _formKey,
-            child: ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-              children: [
-                // 1. Animated Hero Profile Card
-                _StaggeredSlideFade(
-                  animation: _stagger(0.0, 0.55),
-                  disableAnimations: disableAnimations,
-                  child: AnimatedContainer(
-                    duration: disableAnimations
-                        ? Duration.zero
-                        : const Duration(milliseconds: 320),
-                    curve: Curves.easeOutCubic,
-                    decoration: BoxDecoration(
-                      borderRadius:
-                          BorderRadius.circular(VaultaRadii.featureCard),
-                      color: Color(selectedAvatar.color),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Color(selectedAvatar.color)
-                              .withValues(alpha: 0.26),
-                          blurRadius: 20,
-                          offset: const Offset(0, 8),
-                        ),
-                      ],
+        bottomNavigationBar: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                gradient: const LinearGradient(
+                  colors: [_royalBlueDeep, _royalBlue],
+                  begin: Alignment.centerLeft,
+                  end: Alignment.centerRight,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: _royalBlue.withValues(alpha: 0.28),
+                    blurRadius: 14,
+                    offset: const Offset(0, 5),
+                  ),
+                ],
+              ),
+              child: FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Colors.transparent,
+                  shadowColor: Colors.transparent,
+                  padding: const EdgeInsets.symmetric(vertical: 15),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                  ),
+                ),
+                onPressed: _saving ? null : _save,
+                child: Text(
+                  _saving ? 'Saving...' : 'Save Profile',
+                  style: const TextStyle(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        body: Form(
+          key: _formKey,
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+            children: [
+              // 1. Royal Blue Hero Profile Card
+              _StaggeredSlideFade(
+                animation: _stagger(0.0, 0.55),
+                disableAnimations: disableAnimations,
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius:
+                        BorderRadius.circular(VaultaRadii.featureCard),
+                    gradient: const LinearGradient(
+                      colors: [_royalBlueDeep, _royalBlue, Color(0xFF3B82F6)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
                     ),
-                    padding: const EdgeInsets.all(22),
-                    child: Column(
-                      children: [
-                        Row(
-                          children: [
-                            Container(
-                              width: 68,
-                              height: 68,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: Colors.white.withValues(alpha: 0.20),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.65),
-                                  width: 2,
-                                ),
-                              ),
-                              child: AnimatedSwitcher(
-                                duration: disableAnimations
-                                    ? Duration.zero
-                                    : const Duration(milliseconds: 260),
-                                transitionBuilder: (child, anim) =>
-                                    ScaleTransition(
-                                  scale: anim,
-                                  child: FadeTransition(
-                                    opacity: anim,
-                                    child: child,
-                                  ),
-                                ),
-                                child: Icon(
-                                  selectedAvatar.icon,
-                                  key: ValueKey(_avatarIconIndex),
-                                  color: Colors.white,
-                                  size: 34,
-                                ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: _royalBlue.withValues(alpha: 0.28),
+                        blurRadius: 20,
+                        offset: const Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 66,
+                            height: 66,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.white.withValues(alpha: 0.18),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.55),
+                                width: 1.5,
                               ),
                             ),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    previewName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 21,
-                                      fontWeight: FontWeight.w700,
+                            child: AnimatedSwitcher(
+                              duration: disableAnimations
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 240),
+                              transitionBuilder: (child, anim) =>
+                                  ScaleTransition(
+                                scale: anim,
+                                child: FadeTransition(
+                                  opacity: anim,
+                                  child: child,
+                                ),
+                              ),
+                              child: Icon(
+                                selectedAvatar.icon,
+                                key: ValueKey(_avatarIconIndex),
+                                color: Colors.white,
+                                size: 32,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  previewName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                AnimatedSwitcher(
+                                  duration: disableAnimations
+                                      ? Duration.zero
+                                      : const Duration(milliseconds: 200),
+                                  child: Align(
+                                    key: ValueKey(previewTagline),
+                                    alignment: Alignment.centerLeft,
+                                    child: Text(
+                                      previewTagline,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: Colors.white
+                                            .withValues(alpha: 0.88),
+                                        fontSize: 13,
+                                      ),
                                     ),
                                   ),
-                                  const SizedBox(height: 2),
+                                ),
+                                const SizedBox(height: 8),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color:
+                                        Colors.white.withValues(alpha: 0.18),
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: const Text(
+                                    'On-Device Profile • Private',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceAround,
+                          children: [
+                            _StatPill(
+                              label: 'Wallets',
+                              value: '$accountsCount',
+                            ),
+                            _StatPill(label: 'Entries', value: '$txCount'),
+                            _StatPill(
+                              label: 'Budgets',
+                              value: '$budgetCount',
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+
+              // 2. Compact "Choose Avatar" Card (4x2 Grid)
+              _StaggeredSlideFade(
+                animation: _stagger(0.15, 0.72),
+                disableAnimations: disableAnimations,
+                child: Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: isDark ? colors.surfaceElevated : Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: colors.glassBorder.withValues(alpha: 0.45),
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Choose Avatar',
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          Text(
+                            selectedAvatar.label,
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelMedium
+                                ?.copyWith(
+                                  color: _royalBlue,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: _builtInAvatars.length,
+                        gridDelegate:
+                            const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 4,
+                          mainAxisSpacing: 10,
+                          crossAxisSpacing: 10,
+                          childAspectRatio: 1.04,
+                        ),
+                        itemBuilder: (context, index) {
+                          final item = _builtInAvatars[index];
+                          final selected = _avatarIconIndex == index;
+                          final itemColor = Color(item.color);
+                          return GestureDetector(
+                            onTap: () {
+                              if (ref.read(hapticFeedbackProvider)) {
+                                HapticFeedback.selectionClick();
+                              }
+                              setState(() => _avatarIconIndex = index);
+                            },
+                            child: AnimatedContainer(
+                              duration: disableAnimations
+                                  ? Duration.zero
+                                  : const Duration(milliseconds: 200),
+                              curve: Curves.easeOutCubic,
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              decoration: BoxDecoration(
+                                color: selected
+                                    ? (isDark
+                                        ? _royalBlue.withValues(alpha: 0.18)
+                                        : const Color(0xFFEFF6FF))
+                                    : colors.backgroundStart
+                                        .withValues(alpha: 0.42),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(
+                                  color: selected
+                                      ? _royalBlue
+                                      : colors.glassBorder
+                                          .withValues(alpha: 0.5),
+                                  width: selected ? 1.5 : 1.0,
+                                ),
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  AnimatedScale(
+                                    duration: disableAnimations
+                                        ? Duration.zero
+                                        : const Duration(milliseconds: 200),
+                                    scale: selected ? 1.08 : 1.0,
+                                    child: CircleAvatar(
+                                      radius: 17,
+                                      backgroundColor: selected
+                                          ? _royalBlue
+                                          : itemColor.withValues(alpha: 0.16),
+                                      child: Icon(
+                                        item.icon,
+                                        size: 18,
+                                        color: selected
+                                            ? Colors.white
+                                            : itemColor,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
                                   Text(
-                                    previewTagline,
+                                    item.label,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: TextStyle(
-                                      color:
-                                          Colors.white.withValues(alpha: 0.86),
-                                      fontSize: 13,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color:
-                                          Colors.white.withValues(alpha: 0.18),
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: const Text(
-                                      'On-Device Profile • Private',
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                      ),
+                                      fontSize: 11,
+                                      fontWeight: selected
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: selected
+                                          ? _royalBlue
+                                          : colors.textSecondary,
                                     ),
                                   ),
                                 ],
                               ),
                             ),
-                          ],
-                        ),
-                        const SizedBox(height: 18),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 10,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.14),
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceAround,
-                            children: [
-                              _StatPill(
-                                label: 'Wallets',
-                                value: '$accountsCount',
-                              ),
-                              _StatPill(label: 'Entries', value: '$txCount'),
-                              _StatPill(
-                                label: 'Budgets',
-                                value: '$budgetCount',
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
+                          );
+                        },
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 18),
+              ),
+              const SizedBox(height: 16),
 
-                // 2. Built-in Flutter Avatar Selector
-                _StaggeredSlideFade(
-                  animation: _stagger(0.15, 0.72),
-                  disableAnimations: disableAnimations,
-                  child: GlassCard(
-                    level: GlassSurfaceLevel.standard,
-                    padding: const EdgeInsets.all(18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'Choose Avatar',
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            Text(
-                              selectedAvatar.label,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .labelMedium
-                                  ?.copyWith(
-                                    color: Color(selectedAvatar.color),
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                            ),
-                          ],
+              // 3. Profile Details Card
+              _StaggeredSlideFade(
+                animation: _stagger(0.30, 0.88),
+                disableAnimations: disableAnimations,
+                child: GlassCard(
+                  level: GlassSurfaceLevel.standard,
+                  padding: const EdgeInsets.all(18),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Display Name',
+                        style: Theme.of(context).textTheme.labelMedium,
+                      ),
+                      const SizedBox(height: 6),
+                      TextFormField(
+                        controller: _nameCtrl,
+                        textCapitalization: TextCapitalization.words,
+                        onChanged: (_) => setState(() {}),
+                        decoration: const InputDecoration(
+                          hintText: 'Your display name',
+                          prefixIcon: Icon(Icons.badge_outlined),
                         ),
-                        const SizedBox(height: 14),
-                        GridView.builder(
-                          shrinkWrap: true,
-                          physics: const NeverScrollableScrollPhysics(),
-                          itemCount: _builtInAvatars.length,
-                          gridDelegate:
-                              const SliverGridDelegateWithFixedCrossAxisCount(
-                            crossAxisCount: 4,
-                            mainAxisSpacing: 12,
-                            crossAxisSpacing: 12,
-                            childAspectRatio: 0.92,
+                        validator: (v) => (v == null || v.trim().isEmpty)
+                            ? 'Enter your name'
+                            : null,
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Profile Role',
+                        style: Theme.of(context).textTheme.labelMedium,
+                      ),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final preset in _taglinePresets)
+                            _RolePill(
+                              label: preset,
+                              selected: !_customRoleActive &&
+                                  _taglineCtrl.text.trim() == preset,
+                              onTap: () => setState(() {
+                                _customRoleActive = false;
+                                _taglineCtrl.text = preset;
+                              }),
+                            ),
+                          _RolePill(
+                            label: '+ Custom',
+                            selected: _customRoleActive,
+                            onTap: () => setState(() {
+                              _customRoleActive = true;
+                              if (_taglinePresets
+                                  .contains(_taglineCtrl.text.trim())) {
+                                _taglineCtrl.clear();
+                              }
+                            }),
                           ),
-                          itemBuilder: (context, index) {
-                            final item = _builtInAvatars[index];
-                            final selected = _avatarIconIndex == index;
-                            final itemColor = Color(item.color);
-                            return GestureDetector(
-                              onTap: () {
-                                if (ref.read(hapticFeedbackProvider)) {
-                                  HapticFeedback.selectionClick();
-                                }
-                                setState(() => _avatarIconIndex = index);
-                              },
-                              child: AnimatedContainer(
-                                duration: disableAnimations
-                                    ? Duration.zero
-                                    : const Duration(milliseconds: 220),
-                                curve: Curves.easeOutCubic,
-                                decoration: BoxDecoration(
-                                  color: selected
-                                      ? itemColor.withValues(alpha: 0.16)
-                                      : colors.backgroundStart
-                                          .withValues(alpha: 0.45),
-                                  borderRadius: BorderRadius.circular(18),
-                                  border: Border.all(
-                                    color: selected
-                                        ? itemColor
-                                        : colors.glassBorder,
-                                    width: selected ? 1.8 : 1.0,
+                        ],
+                      ),
+                      AnimatedSize(
+                        duration: disableAnimations
+                            ? Duration.zero
+                            : const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        child: _customRoleActive
+                            ? Padding(
+                                padding: const EdgeInsets.only(top: 10),
+                                child: TextFormField(
+                                  controller: _taglineCtrl,
+                                  textCapitalization: TextCapitalization.words,
+                                  onChanged: (_) => setState(() {}),
+                                  decoration: const InputDecoration(
+                                    hintText: 'Enter custom role or tagline',
+                                    prefixIcon:
+                                        Icon(Icons.auto_awesome_outlined),
                                   ),
                                 ),
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    AnimatedScale(
-                                      duration: disableAnimations
-                                          ? Duration.zero
-                                          : const Duration(milliseconds: 220),
-                                      scale: selected ? 1.12 : 1.0,
-                                      child: CircleAvatar(
-                                        radius: 20,
-                                        backgroundColor: selected
-                                            ? itemColor
-                                            : itemColor.withValues(alpha: 0.18),
-                                        child: Icon(
-                                          item.icon,
-                                          size: 20,
-                                          color: selected
-                                              ? Colors.white
-                                              : itemColor,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      item.label,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: selected
-                                            ? FontWeight.w700
-                                            : FontWeight.w500,
-                                        color: selected
-                                            ? colors.textPrimary
-                                            : colors.textSecondary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-
-                // 3. Profile Details Card
-                _StaggeredSlideFade(
-                  animation: _stagger(0.30, 0.88),
-                  disableAnimations: disableAnimations,
-                  child: GlassCard(
-                    level: GlassSurfaceLevel.standard,
-                    padding: const EdgeInsets.all(18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Display Name',
-                          style: Theme.of(context).textTheme.labelMedium,
-                        ),
-                        const SizedBox(height: 6),
-                        TextFormField(
-                          controller: _nameCtrl,
-                          textCapitalization: TextCapitalization.words,
-                          onChanged: (_) => setState(() {}),
-                          decoration: const InputDecoration(
-                            hintText: 'Your display name',
-                            prefixIcon: Icon(Icons.badge_outlined),
-                          ),
-                          validator: (v) => (v == null || v.trim().isEmpty)
-                              ? 'Enter your name'
-                              : null,
-                        ),
-                        const SizedBox(height: 14),
-                        Text(
-                          'Profile Tagline / Role',
-                          style: Theme.of(context).textTheme.labelMedium,
-                        ),
-                        const SizedBox(height: 6),
-                        TextFormField(
-                          controller: _taglineCtrl,
-                          textCapitalization: TextCapitalization.words,
-                          onChanged: (_) => setState(() {}),
-                          decoration: const InputDecoration(
-                            hintText: 'e.g. Personal Finance',
-                            prefixIcon: Icon(Icons.auto_awesome_outlined),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 6,
-                          children: [
-                            for (final preset in _taglinePresets)
-                              ChoiceChip(
-                                label: Text(preset),
-                                selected: _taglineCtrl.text.trim() == preset,
-                                onSelected: (_) => setState(() {
-                                  _taglineCtrl.text = preset;
-                                }),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 14),
-                        Text(
-                          'Monthly Savings Goal (optional)',
-                          style: Theme.of(context).textTheme.labelMedium,
-                        ),
-                        const SizedBox(height: 6),
-                        TextFormField(
-                          controller: _goalCtrl,
-                          keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true,
-                          ),
-                          decoration: const InputDecoration(
-                            hintText: '0',
-                            prefixText: '₹ ',
-                            prefixIcon: Icon(Icons.flag_outlined),
-                          ),
-                          validator: (v) {
-                            final trimmed = (v ?? '').trim();
-                            if (trimmed.isEmpty) return null;
-                            try {
-                              final m = Money.parseToMinor(trimmed);
-                              if (m < 0) return 'Cannot be negative';
-                              return null;
-                            } catch (_) {
-                              return 'Invalid amount';
-                            }
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 22),
-
-                // 4. Save Profile CTA
-                _StaggeredSlideFade(
-                  animation: _stagger(0.45, 1.0),
-                  disableAnimations: disableAnimations,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(VaultaRadii.pill),
-                      color: Color(selectedAvatar.color),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Color(selectedAvatar.color)
-                              .withValues(alpha: 0.28),
-                          blurRadius: 14,
-                          offset: const Offset(0, 5),
-                        ),
-                      ],
-                    ),
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: Colors.transparent,
-                        shadowColor: Colors.transparent,
-                        padding: const EdgeInsets.symmetric(vertical: 16),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(VaultaRadii.pill),
-                        ),
+                              )
+                            : const SizedBox.shrink(),
                       ),
-                      onPressed: _saving ? null : _save,
-                      child: Text(
-                        _saving ? 'Saving...' : 'Save Profile',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
+                    ],
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RolePill extends StatelessWidget {
+  const _RolePill({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.vaultaColors;
+    const royalBlue = Color(0xFF2563EB);
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected
+              ? royalBlue
+              : colors.backgroundStart.withValues(alpha: 0.55),
+          borderRadius: BorderRadius.circular(VaultaRadii.pill),
+          border: Border.all(
+            color: selected
+                ? royalBlue
+                : colors.glassBorder.withValues(alpha: 0.55),
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (selected) ...[
+              const Icon(Icons.check_rounded, size: 14, color: Colors.white),
+              const SizedBox(width: 5),
+            ],
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? Colors.white : colors.textPrimary,
+              ),
+            ),
+          ],
         ),
       ),
     );

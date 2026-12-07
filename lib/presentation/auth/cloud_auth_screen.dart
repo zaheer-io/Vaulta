@@ -55,6 +55,8 @@ class _CloudAuthScreenState extends ConsumerState<CloudAuthScreen> {
     }
 
     setState(() => _busy = true);
+    final syncService = ref.read(cloudSyncServiceProvider);
+    syncService.setAutoSyncSuppressed(true);
     try {
       final UserCredential cred;
       if (_isCreateMode) {
@@ -73,8 +75,32 @@ class _CloudAuthScreenState extends ConsumerState<CloudAuthScreen> {
       final uid = cred.user?.uid;
       if (uid != null) {
         await cred.user?.getIdToken(true);
-        final result = await ref.read(cloudSyncServiceProvider).syncAll(uid);
-        ref.read(lastCloudSyncProvider.notifier).set(result.syncedAt);
+        if (!_isCreateMode && await syncService.hasLocalGuestData()) {
+          if (!mounted) return;
+          final choice = await _showLocalDataConflictDialog();
+          if (choice == 'merge') {
+            await syncService.remapDuplicateDefaultCategories();
+            final result = await syncService.syncAll(uid);
+            ref.read(lastCloudSyncProvider.notifier).set(result.syncedAt);
+          } else if (choice == 'replace') {
+            await ref.read(walletRepositoryProvider).deleteAllLocalData();
+            await syncService.clearLastSuccessfulSyncAt();
+            final result = await syncService.syncAll(uid);
+            ref.read(lastCloudSyncProvider.notifier).set(result.syncedAt);
+          } else {
+            await auth.signOut();
+            if (mounted) {
+              VaultaToast.info(
+                context,
+                'Sign-in cancelled. Staying in local guest mode.',
+              );
+            }
+            return;
+          }
+        } else {
+          final result = await syncService.syncAll(uid);
+          ref.read(lastCloudSyncProvider.notifier).set(result.syncedAt);
+        }
         await ref.read(userProfileProvider.notifier).reload();
       }
 
@@ -97,8 +123,36 @@ class _CloudAuthScreenState extends ConsumerState<CloudAuthScreen> {
         VaultaToast.error(context, 'Sync error: $e');
       }
     } finally {
+      syncService.setAutoSyncSuppressed(false);
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<String?> _showLocalDataConflictDialog() {
+    return showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Local Data Found'),
+        content: const Text(
+          'You already have wallets or transactions on this device. How would you like to handle them with your cloud account?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'cancel'),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'replace'),
+            child: const Text('Replace Local with Cloud'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, 'merge'),
+            child: const Text('Merge Both'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _resetPassword() async {

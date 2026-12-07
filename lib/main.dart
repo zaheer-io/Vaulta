@@ -103,7 +103,12 @@ class _VaultaAppState extends ConsumerState<VaultaApp>
     try {
       final user = ref.read(cloudAuthServiceProvider).currentUser;
       if (user != null) {
-        final res = await ref.read(cloudSyncServiceProvider).syncAll(user.uid);
+        final syncService = ref.read(cloudSyncServiceProvider);
+        final pendingUid = await syncService.takePendingCloudOverwriteUid();
+        if (pendingUid != null && pendingUid == user.uid) {
+          await syncService.bumpAllUpdatedAt();
+        }
+        final res = await syncService.syncAll(user.uid);
         if (mounted) {
           ref.read(lastCloudSyncProvider.notifier).set(res.syncedAt);
           await ref.read(userProfileProvider.notifier).reload();

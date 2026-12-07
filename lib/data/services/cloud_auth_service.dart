@@ -46,5 +46,27 @@ class CloudAuthService {
     if (!isAvailable) return;
     await FirebaseAuth.instance.signOut();
   }
+
+  Future<void> reauthenticateWithPassword(String password) async {
+    final user = currentUser;
+    final email = user?.email;
+    if (user == null || email == null || email.isEmpty) {
+      throw FirebaseAuthException(
+        code: 'user-mismatch',
+        message: 'No signed-in email account found.',
+      );
+    }
+    final cred = EmailAuthProvider.credential(
+      email: email,
+      password: password,
+    );
+    await user.reauthenticateWithCredential(cred);
+  }
+
+  Future<void> deleteCurrentUser() async {
+    final user = currentUser;
+    if (user == null) return;
+    await user.delete();
+  }
 }
 

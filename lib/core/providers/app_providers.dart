@@ -269,18 +269,31 @@ final userProfileServiceProvider = Provider<UserProfileService>((ref) {
 
 class UserProfileNotifier extends Notifier<UserProfile> {
   bool _edited = false;
+  bool _loaded = false;
+  Future<void>? _loadingFuture;
 
   @override
   UserProfile build() {
-    Future.microtask(_loadInitial);
+    _loadingFuture ??= _loadInitial();
     return const UserProfile();
   }
 
   Future<void> _loadInitial() async {
-    final loaded = await ref.read(userProfileServiceProvider).load();
-    if (!_edited && ref.mounted) {
-      state = loaded;
+    try {
+      final loaded = await ref.read(userProfileServiceProvider).load();
+      if (!_edited && ref.mounted) {
+        state = loaded;
+      }
+    } finally {
+      _loaded = true;
     }
+  }
+
+  Future<UserProfile> ensureLoaded() async {
+    if (!_loaded) {
+      await (_loadingFuture ??= _loadInitial());
+    }
+    return state;
   }
 
   Future<void> updateProfile(UserProfile next) async {
@@ -330,6 +343,16 @@ class OnboardingCompletedNotifier extends Notifier<bool> {
             updatedAt: DateTime.now(),
           ),
         );
+  }
+
+  Future<void> reset() async {
+    state = false;
+    try {
+      final database = ref.read(appDatabaseProvider);
+      await (database.delete(database.appSettings)
+            ..where((s) => s.key.equals(_key)))
+          .go();
+    } catch (_) {}
   }
 }
 
