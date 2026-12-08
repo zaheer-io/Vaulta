@@ -1916,7 +1916,10 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
                           final name = newTagCtrl.text
                               .trim()
                               .replaceFirst(RegExp(r'^#+'), '');
-                          if (name.isEmpty) return;
+                          if (name.isEmpty) {
+                            Navigator.pop(ctx);
+                            return;
+                          }
                           final created = await ref
                               .read(walletRepositoryProvider)
                               .createTag(name: name);
@@ -1927,6 +1930,15 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
                         child: const Text('Add'),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.tonal(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: Text(
+                      _selectedTagIds.isEmpty
+                          ? 'Done'
+                          : 'Done (${_selectedTagIds.length} selected)',
+                    ),
                   ),
                 ],
               ),

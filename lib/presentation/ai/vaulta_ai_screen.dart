@@ -786,37 +786,7 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
       }
     }
     if (!mounted) return;
-    final choice = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.document_scanner_rounded),
-                title: const Text('Scan Receipt (Auto-Crop)'),
-                subtitle: const Text('Smart scanner + AI auto-fill'),
-                onTap: () => Navigator.pop(ctx, 'scan'),
-              ),
-              ListTile(
-                leading: const Icon(Icons.photo_camera_outlined),
-                title: const Text('Take Photo'),
-                onTap: () => Navigator.pop(ctx, 'camera'),
-              ),
-              ListTile(
-                leading: const Icon(Icons.photo_library_outlined),
-                title: const Text('Upload from Gallery'),
-                onTap: () => Navigator.pop(ctx, 'gallery'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (!mounted || choice == null) return;
+    const choice = 'scan';
 
     File? pickedFile;
     if (choice == 'scan') {
@@ -2244,9 +2214,6 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
                                   isFocused: _inputFocused,
                                   loading: _loading,
                                   scanningReceipt: _scanningReceipt,
-                                  activeBudgetCount: snapshot.activeBudgetCount,
-                                  onOpenContext: () =>
-                                      _openSnapshotSheet(snapshot, hideBalances),
                                   onScanReceipt: () => _openScanReceiptSheet(
                                       accounts, categories),
                                   onSend: () => _submitTyped(
@@ -2660,43 +2627,58 @@ class _EditorialAssistantMessage extends StatelessWidget {
             ),
 
             if (actionKeys.isNotEmpty) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
+              Text(
+                'QUICK ACTIONS',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.7,
+                  color: colors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: [
                   for (final key in actionKeys)
-                    FilledButton.tonalIcon(
+                    FilledButton.icon(
                       onPressed: () => onAction(key),
                       style: FilledButton.styleFrom(
-                        backgroundColor:
-                            const Color(0xFF2563EB).withValues(alpha: 0.11),
-                        foregroundColor: const Color(0xFF2563EB),
+                        backgroundColor: const Color(0xFF2563EB),
+                        foregroundColor: Colors.white,
                         visualDensity: VisualDensity.compact,
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
+                          horizontal: 14,
+                          vertical: 9,
                         ),
                         shape: RoundedRectangleBorder(
-                          borderRadius:
-                              BorderRadius.circular(VaultaRadii.pill),
+                          borderRadius: BorderRadius.circular(12),
                         ),
                       ),
                       icon: Icon(_actionMeta[key]!.icon, size: 16),
-                      label: Text(
-                        _actionMeta[key]!.label,
-                        style: const TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                        ),
+                      label: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _actionMeta[key]!.label,
+                            style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          const Icon(Icons.arrow_forward_rounded, size: 14),
+                        ],
                       ),
                     ),
                 ],
               ),
             ],
 
-            // Rich Category Pill Tags when categories are listed
-            if (matchedCats.isNotEmpty) ...[
+            // Subtle Category Tags (only shown when no action buttons are present)
+            if (matchedCats.isNotEmpty && actionKeys.isEmpty) ...[
               const SizedBox(height: 12),
               Wrap(
                 spacing: 7,
@@ -3071,8 +3053,6 @@ class _FloatingGlassInputCapsule extends StatelessWidget {
     required this.isFocused,
     required this.loading,
     required this.scanningReceipt,
-    required this.activeBudgetCount,
-    required this.onOpenContext,
     required this.onScanReceipt,
     required this.onSend,
   });
@@ -3083,8 +3063,6 @@ class _FloatingGlassInputCapsule extends StatelessWidget {
   final bool isFocused;
   final bool loading;
   final bool scanningReceipt;
-  final int activeBudgetCount;
-  final VoidCallback onOpenContext;
   final VoidCallback onScanReceipt;
   final VoidCallback onSend;
 
@@ -3148,65 +3126,48 @@ class _FloatingGlassInputCapsule extends StatelessWidget {
           Row(
             children: [
               Tooltip(
-                message: 'Attach Receipt / Scan Bill OCR',
+                message: 'Scan Receipt (OCR)',
                 child: InkWell(
                   borderRadius: BorderRadius.circular(VaultaRadii.pill),
                   onTap: scanningReceipt ? null : onScanReceipt,
                   child: Container(
-                    width: 34,
-                    height: 34,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 11,
+                      vertical: 7,
+                    ),
                     decoration: BoxDecoration(
                       color: colors.textSecondary.withValues(alpha: 0.09),
-                      shape: BoxShape.circle,
+                      borderRadius: BorderRadius.circular(VaultaRadii.pill),
                     ),
-                    child: Center(
-                      child: scanningReceipt
-                          ? const SizedBox(
-                              width: 15,
-                              height: 15,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Color(0xFF2563EB),
-                              ),
-                            )
-                          : Icon(
-                              Icons.add_rounded,
-                              size: 20,
-                              color: iconColor,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (scanningReceipt)
+                          const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Color(0xFF2563EB),
                             ),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              InkWell(
-                borderRadius: BorderRadius.circular(VaultaRadii.pill),
-                onTap: onOpenContext,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF2563EB).withValues(alpha: 0.10),
-                    borderRadius: BorderRadius.circular(VaultaRadii.pill),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.account_balance_wallet_outlined,
-                        size: 14,
-                        color: Color(0xFF2563EB),
-                      ),
-                      const SizedBox(width: 5),
-                      Text(
-                        '$activeBudgetCount Budgets',
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFF2563EB),
+                          )
+                        else
+                          Icon(
+                            Icons.document_scanner_outlined,
+                            size: 16,
+                            color: iconColor,
+                          ),
+                        const SizedBox(width: 5),
+                        Text(
+                          'OCR',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: iconColor,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),

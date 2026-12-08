@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/database/app_database.dart' as db;
@@ -195,13 +196,54 @@ final accountsWithBalanceProvider =
 });
 
 class ThemeModeNotifier extends Notifier<ThemeMode> {
+  static const _storageKey = 'vaulta_theme_mode_v1';
+  static const _storage = FlutterSecureStorage();
+  bool _loaded = false;
+  Future<void>? _loadingFuture;
+
   @override
-  ThemeMode build() => ThemeMode.light;
+  ThemeMode build() {
+    _loadingFuture ??= _loadInitial();
+    return ThemeMode.light;
+  }
 
-  void setThemeMode(ThemeMode mode) => state = mode;
+  Future<void> _loadInitial() async {
+    try {
+      final raw = await _storage.read(key: _storageKey);
+      if (ref.mounted && raw != null) {
+        switch (raw) {
+          case 'dark':
+            state = ThemeMode.dark;
+          case 'system':
+            state = ThemeMode.system;
+          case 'light':
+            state = ThemeMode.light;
+        }
+      }
+    } catch (_) {
+      // Ignore in test/headless environments.
+    } finally {
+      _loaded = true;
+    }
+  }
 
-  void toggle() {
-    state = state == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+  Future<ThemeMode> ensureLoaded() async {
+    if (!_loaded) {
+      await (_loadingFuture ??= _loadInitial());
+    }
+    return state;
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    state = mode;
+    try {
+      await _storage.write(key: _storageKey, value: mode.name);
+    } catch (_) {}
+  }
+
+  Future<void> toggle() async {
+    final next = state == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
+    await setThemeMode(next);
   }
 }
 

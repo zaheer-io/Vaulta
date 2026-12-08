@@ -110,8 +110,12 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     try {
       if (isTestBinding) {
         ref.read(userProfileProvider);
+        ref.read(themeModeProvider);
       } else {
-        await ref.read(userProfileProvider.notifier).ensureLoaded();
+        await Future.wait([
+          ref.read(userProfileProvider.notifier).ensureLoaded(),
+          ref.read(themeModeProvider.notifier).ensureLoaded(),
+        ]);
       }
     } catch (_) {
       // Ignore in headless/test environments.
