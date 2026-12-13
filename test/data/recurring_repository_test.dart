@@ -72,6 +72,9 @@ void main() {
       openingBalanceMinor: 500000,
     );
 
+    final now = DateTime.now();
+    final start = DateTime(now.year, now.month, now.day);
+    final expectedNext = DateTime(now.year, now.month + 1, now.day);
     final rule = await recurringRepo.createRule(
       name: 'Netflix',
       type: RecurringRuleType.expectedExpense,
@@ -79,7 +82,7 @@ void main() {
       accountId: bank.id,
       categoryId: 'cat_exp_subscriptions',
       frequency: RecurrenceFrequency.monthly,
-      startDate: DateTime(2026, 11, 10),
+      startDate: start,
     );
 
     final occs = await recurringRepo.getOccurrencesForRule(rule.id);
@@ -93,11 +96,11 @@ void main() {
     final txs = await walletRepo.getTransactions();
     expect(txs.length, 1);
 
-    // Next occurrence was generated for December 10
+    // Next occurrence was generated for next month
     final afterOccs = await recurringRepo.getOccurrencesForRule(rule.id);
     expect(afterOccs.length, 2);
     expect(afterOccs.last.status, OccurrenceStatus.upcoming);
-    expect(afterOccs.last.dueDate, DateTime(2026, 12, 10));
+    expect(afterOccs.last.dueDate, expectedNext);
 
     // Skip the next occurrence
     await recurringRepo.skipOccurrence(afterOccs.last.id);

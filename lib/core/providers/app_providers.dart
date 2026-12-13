@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../data/database/app_database.dart' as db;
 import '../../data/repositories/budget_repository.dart';
 import '../../data/repositories/goals_and_splits_repository.dart';
+import '../../data/repositories/net_worth_repository.dart';
 import '../../data/repositories/recurring_repository.dart';
 import '../../data/repositories/wallet_repository.dart';
 import '../../data/services/app_version_service.dart';
@@ -18,6 +19,7 @@ import '../../data/services/security_service.dart';
 import '../../data/services/tigris_storage_service.dart';
 import '../../data/services/user_profile_service.dart';
 import '../../domain/entities/account.dart';
+import '../../domain/entities/asset_liability.dart';
 import '../../domain/entities/budget.dart';
 import '../../domain/entities/category.dart';
 import '../../domain/entities/recurring_rule.dart';
@@ -60,6 +62,15 @@ final savingsGoalsStreamProvider = StreamProvider<List<SavingsGoal>>((ref) {
 
 final splitIousStreamProvider = StreamProvider<List<SplitIou>>((ref) {
   return ref.watch(goalsAndSplitsRepositoryProvider).watchSplitIous();
+});
+
+final netWorthRepositoryProvider = Provider<NetWorthRepository>((ref) {
+  return NetWorthRepository(ref.watch(appDatabaseProvider));
+});
+
+final assetLiabilityItemsStreamProvider =
+    StreamProvider<List<AssetLiabilityItem>>((ref) {
+  return ref.watch(netWorthRepositoryProvider).watchItems();
 });
 
 final notificationServiceProvider = Provider<NotificationService>((ref) {

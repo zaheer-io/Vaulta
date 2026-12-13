@@ -73,10 +73,31 @@ void main() {
         type: TransactionType.transfer,
         amountMinor: 50000,
         accountId: bank.id,
-        transactionAt: DateTime(2026, 11, 25, 18, 0),
+        transactionAt: DateTime(2026, 11, 25, 10, 1),
         description: 'atm withdrawal',
       ),
       isTrue,
+    );
+    expect(
+      await repo.hasLikelyDuplicate(
+        type: TransactionType.transfer,
+        amountMinor: 50000,
+        accountId: bank.id,
+        categoryId: 'cat_exp_food',
+        transactionAt: DateTime(2026, 11, 25, 10, 1),
+        description: 'atm withdrawal',
+      ),
+      isFalse,
+    );
+    expect(
+      await repo.hasLikelyDuplicate(
+        type: TransactionType.transfer,
+        amountMinor: 50000,
+        accountId: bank.id,
+        transactionAt: DateTime(2026, 11, 25, 10, 10),
+        description: 'atm withdrawal',
+      ),
+      isFalse,
     );
 
     var txs = await repo.getTransactions();

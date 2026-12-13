@@ -13,8 +13,10 @@ import '../../core/utils/money.dart';
 import '../../data/database/app_database.dart' as db;
 import '../../domain/entities/account.dart';
 import '../../domain/entities/category.dart';
+import '../../domain/entities/split_iou.dart';
 import '../../domain/entities/tag.dart';
 import '../../domain/entities/transaction_record.dart';
+import '../splits/split_management_screen.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/vaulta_toast.dart';
 import 'add_transaction_screen.dart';
@@ -36,6 +38,10 @@ class TransactionDetailScreen extends ConsumerWidget {
     final txTagMap =
         ref.watch(transactionTagIdsStreamProvider).value ??
             const <String, List<String>>{};
+    final allSplits =
+        ref.watch(splitIousStreamProvider).value ?? const <SplitIou>[];
+    final txSplits =
+        allSplits.where((s) => s.transactionId == transaction.id).toList();
 
     final account =
         accounts.where((a) => a.id == transaction.accountId).firstOrNull;
@@ -242,6 +248,120 @@ class TransactionDetailScreen extends ConsumerWidget {
                 ],
               ),
             ),
+
+            if (txSplits.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Builder(
+                builder: (context) {
+                  final totalOwed =
+                      txSplits.fold<int>(0, (s, i) => s + i.owedMinor);
+                  final yourShare =
+                      (transaction.amountMinor - totalOwed).clamp(0, transaction.amountMinor);
+                  final pendingOwed = txSplits
+                      .where((i) => !i.isSettled)
+                      .fold<int>(0, (s, i) => s + i.owedMinor);
+                  return GlassCard(
+                    level: GlassSurfaceLevel.standard,
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(
+                              Icons.call_split_rounded,
+                              size: 18,
+                              color: colors.income,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                'Split Expense (${txSplits.length} ${txSplits.length == 1 ? 'person' : 'people'})',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .titleSmall
+                                    ?.copyWith(fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                            TextButton(
+                              onPressed: () => Navigator.of(context).push(
+                                VaultaPageRoute(
+                                  builder: (_) => const SplitManagementScreen(),
+                                ),
+                              ),
+                              child: const Text('Manage Splits'),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Your share: ${Money.format(yourShare, trimTrailingZeroDecimals: true)} • Still owed: ${Money.format(pendingOwed, trimTrailingZeroDecimals: true)}',
+                          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                color: colors.textSecondary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                        ),
+                        const SizedBox(height: 10),
+                        for (final iou in txSplits) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  iou.isSettled
+                                      ? Icons.check_circle_rounded
+                                      : Icons.schedule_rounded,
+                                  size: 15,
+                                  color: iou.isSettled
+                                      ? colors.income
+                                      : colors.warning,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    iou.counterparty?.trim().isNotEmpty == true
+                                        ? iou.counterparty!.trim()
+                                        : 'Friend',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  Money.format(
+                                    iou.owedMinor,
+                                    trimTrailingZeroDecimals: true,
+                                  ),
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13,
+                                    color: iou.isSettled
+                                        ? colors.textSecondary
+                                        : colors.income,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  iou.isSettled ? 'Settled' : 'Pending',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                    color: iou.isSettled
+                                        ? colors.textSecondary
+                                        : colors.warning,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  );
+                },
+              ),
+            ],
 
             if (txTags.isNotEmpty) ...[
               const SizedBox(height: 12),

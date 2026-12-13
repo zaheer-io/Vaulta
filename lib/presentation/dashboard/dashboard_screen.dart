@@ -17,6 +17,7 @@ import '../../domain/usecases/analytics_calculator.dart';
 import '../../domain/usecases/balance_calculator.dart';
 import '../ai/vaulta_ai_screen.dart';
 import '../insights/insights_screen.dart';
+import '../insights/smart_nudges_section.dart';
 import '../profile/user_profile_screen.dart';
 import '../transactions/add_transaction_screen.dart';
 import '../transactions/transaction_detail_screen.dart';
@@ -178,8 +179,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
     final budgetStatuses = ref.watch(budgetStatusesProvider);
     final profile = ref.watch(userProfileProvider);
     final overallBudget = budgetStatuses
-        .where((s) => s.budget.budgetType == BudgetType.monthlyOverall)
-        .firstOrNull;
+            .where(
+              (s) =>
+                  s.budget.budgetType == BudgetType.monthlyOverall &&
+                  s.budget.effectiveCategoryIds.isEmpty,
+            )
+            .firstOrNull ??
+        budgetStatuses
+            .where((s) => s.budget.budgetType == BudgetType.monthlyOverall)
+            .firstOrNull;
     final hour = now.hour;
     final greeting = hour >= 5 && hour < 12
         ? 'Good morning'
@@ -877,6 +885,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
         ),
         const SizedBox(height: 16),
 
+        SmartNudgesSection(
+          maxItems: 2,
+          hideBalances: hideBalances,
+          onOpenBudgets: () => widget.onNavigateToTab?.call(2),
+          onOpenInsights: () => Navigator.of(context).push(
+            VaultaPageRoute(builder: (_) => const InsightsScreen()),
+          ),
+        ),
         OwedToMeCard(hideBalances: hideBalances),
         SavingsGoalsSection(hideBalances: hideBalances),
 

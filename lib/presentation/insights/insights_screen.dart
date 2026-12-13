@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/constants/category_icons.dart';
 import '../../core/providers/app_providers.dart';
+import '../../core/router/vaulta_page_route.dart';
 import '../../core/theme/vaulta_theme.dart';
 import '../../core/theme/vaulta_tokens.dart';
 import '../../core/utils/date_utils.dart';
@@ -14,6 +15,9 @@ import '../../domain/entities/transaction_record.dart';
 import '../../domain/usecases/analytics_calculator.dart';
 import '../../domain/usecases/balance_calculator.dart';
 import '../widgets/glass_card.dart';
+import '../widgets/segmented_pill_track.dart';
+import 'monthly_recap_screen.dart';
+import 'smart_nudges_section.dart';
 
 enum InsightsRange { thisMonth, lastMonth, threeMonths, year }
 
@@ -91,12 +95,23 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
     return VaultaBackdrop(
       child: Scaffold(
         backgroundColor: Colors.transparent,
-        appBar: AppBar(title: const Text('Analytics & Reports')),
+        appBar: AppBar(
+          title: const Text('Analytics & Reports'),
+          actions: [
+            TextButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                VaultaPageRoute(builder: (_) => const MonthlyRecapScreen()),
+              ),
+              icon: const Icon(Icons.auto_awesome_rounded, size: 17),
+              label: const Text('Recap'),
+            ),
+          ],
+        ),
         body: ListView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
           children: [
             // 1. Unified Segmented Pill Control (Timeframe)
-            _SegmentedPillTrack<InsightsRange>(
+            SegmentedPillTrack<InsightsRange>(
               values: InsightsRange.values,
               selected: _range,
               labelOf: _rangeLabel,
@@ -106,6 +121,10 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
               }),
             ),
             const SizedBox(height: 16),
+
+            SmartNudgesSection(
+              hideBalances: ref.watch(privacyHideBalancesProvider),
+            ),
 
             // 2. Bento KPI Cards with Trend Sparklines & Delta Badges
             Row(
@@ -504,7 +523,7 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                   const SizedBox(height: 10),
-                  _SegmentedPillTrack<bool>(
+                  SegmentedPillTrack<bool>(
                     values: const [false, true],
                     selected: _elapsedDaysComparison,
                     labelOf: (v) => v ? 'Same Day Pace' : 'Full Month',
@@ -664,93 +683,6 @@ class _InsightsScreenState extends ConsumerState<InsightsScreen> {
       case InsightsRange.year:
         return 'Year';
     }
-  }
-}
-
-class _SegmentedPillTrack<T> extends StatelessWidget {
-  const _SegmentedPillTrack({
-    required this.values,
-    required this.selected,
-    required this.labelOf,
-    required this.onChanged,
-  });
-
-  final List<T> values;
-  final T selected;
-  final String Function(T) labelOf;
-  final ValueChanged<T> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.vaultaColors;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final idx = values.indexOf(selected).clamp(0, values.length - 1);
-    final alignX = values.length <= 1
-        ? 0.0
-        : -1.0 + (2.0 * idx / (values.length - 1));
-
-    return Container(
-      height: 42,
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: isDark
-            ? Colors.white.withValues(alpha: 0.08)
-            : Colors.black.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(VaultaRadii.pill),
-      ),
-      child: Stack(
-        children: [
-          AnimatedAlign(
-            duration: const Duration(milliseconds: 240),
-            curve: Curves.easeOutCubic,
-            alignment: Alignment(alignX, 0),
-            child: FractionallySizedBox(
-              widthFactor: 1 / values.length,
-              heightFactor: 1,
-              child: Container(
-                decoration: BoxDecoration(
-                  color: colors.surfaceElevated,
-                  borderRadius: BorderRadius.circular(VaultaRadii.pill),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.08),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          Row(
-            children: [
-              for (final v in values)
-                Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => onChanged(v),
-                    child: Center(
-                      child: Text(
-                        labelOf(v),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight:
-                              v == selected ? FontWeight.w700 : FontWeight.w500,
-                          color: v == selected
-                              ? colors.textPrimary
-                              : colors.textSecondary,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
   }
 }
 

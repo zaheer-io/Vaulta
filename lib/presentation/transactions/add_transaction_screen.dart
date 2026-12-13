@@ -29,6 +29,8 @@ import '../widgets/glass_card.dart';
 import '../widgets/vaulta_toast.dart';
 import '../widgets/wheel_time_picker.dart';
 
+enum _SplitMode { equal, exact, percent }
+
 class AddTransactionScreen extends ConsumerStatefulWidget {
   const AddTransactionScreen({
     super.key,
@@ -73,8 +75,12 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
   File? _pendingReceiptFile;
   bool _saving = false;
   bool _splitEnabled = false;
+  _SplitMode _splitMode = _SplitMode.equal;
+  int _splitPeopleCount = 2;
+  final List<String> _splitFriends = [];
   late TextEditingController _splitPersonCtrl;
   late TextEditingController _splitOwedCtrl;
+  late TextEditingController _splitPercentCtrl;
 
   @override
   void initState() {
@@ -123,6 +129,7 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
     _selectedTagIds = {...widget.existingTagIds};
     _splitPersonCtrl = TextEditingController();
     _splitOwedCtrl = TextEditingController();
+    _splitPercentCtrl = TextEditingController(text: '50');
     if (existing == null && widget.initialReceiptFile != null) {
       _pendingReceiptFile = widget.initialReceiptFile;
     }
@@ -147,7 +154,33 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
     _locationCtrl.dispose();
     _splitPersonCtrl.dispose();
     _splitOwedCtrl.dispose();
+    _splitPercentCtrl.dispose();
     super.dispose();
+  }
+
+  int _computeSplitOwedMinor(int totalMinor) {
+    if (!_splitEnabled || totalMinor <= 1) return 0;
+    switch (_splitMode) {
+      case _SplitMode.equal:
+        final people = _splitFriends.isNotEmpty
+            ? (_splitFriends.length + 1).clamp(2, 50)
+            : _splitPeopleCount.clamp(2, 50);
+        final perPerson = totalMinor ~/ people;
+        final owed = perPerson * (people - 1);
+        return owed.clamp(0, totalMinor - 1);
+      case _SplitMode.exact:
+        final rawOwed = double.tryParse(_splitOwedCtrl.text.trim()) ?? 0;
+        if (rawOwed <= 0) return 0;
+        return (rawOwed * 100).round().clamp(0, totalMinor - 1);
+      case _SplitMode.percent:
+        final pct =
+            (double.tryParse(_splitPercentCtrl.text.trim()) ?? 50).clamp(
+          0.0,
+          99.9,
+        );
+        if (pct <= 0) return 0;
+        return ((totalMinor * pct) / 100).round().clamp(0, totalMinor - 1);
+    }
   }
 
   Color _accentForType(VaultaColors colors) {
@@ -455,6 +488,7 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
         type: type,
         amountMinor: amountMinor,
         accountId: accountId,
+        categoryId: categoryId,
         transactionAt: _selectedDate,
         description: _noteCtrl.text,
       );
@@ -484,22 +518,17 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
 
     setState(() => _saving = true);
     try {
-      var effectiveAmountMinor = amountMinor;
       var splitOwedMinor = 0;
       if (type == TransactionType.expense &&
           _splitEnabled &&
           widget.existingTransaction == null) {
-        final rawOwed = double.tryParse(_splitOwedCtrl.text.trim()) ?? 0;
-        splitOwedMinor = rawOwed > 0
-            ? (rawOwed * 100).round().clamp(0, amountMinor - 1)
-            : (amountMinor ~/ 2);
-        effectiveAmountMinor = amountMinor - splitOwedMinor;
+        splitOwedMinor = _computeSplitOwedMinor(amountMinor);
       }
 
       final saved = await repo.saveTransaction(
         existingId: widget.existingTransaction?.id,
         type: type,
-        amountMinor: effectiveAmountMinor,
+        amountMinor: amountMinor,
         accountId: accountId,
         destinationAccountId: destinationAccountId,
         categoryId: categoryId,
@@ -514,17 +543,48 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
         tagIds: _selectedTagIds.toList(),
       );
       if (splitOwedMinor > 0) {
-        await ref.read(goalsAndSplitsRepositoryProvider).addSplitIou(
+        final splitsRepo = ref.read(goalsAndSplitsRepositoryProvider);
+        final splitTitle = _noteCtrl.text.trim().isNotEmpty
+            ? _noteCtrl.text.trim()
+            : 'Shared Expense';
+        final friends = [..._splitFriends];
+        final pendingName = _splitPersonCtrl.text.trim();
+        if (pendingName.isNotEmpty &&
+            !friends.any((f) => f.toLowerCase() == pendingName.toLowerCase())) {
+          friends.add(pendingName);
+        }
+        // If user left friend names blank in Equal mode with N people,
+        // create N-1 individual splits (Friend 1, Friend 2, ...).
+        if (friends.isEmpty) {
+          final unnamedCount =
+              _splitMode == _SplitMode.equal ? (_splitPeopleCount - 1).clamp(1, 19) : 1;
+          for (var i = 1; i <= unnamedCount; i++) {
+            friends.add('Friend $i');
+          }
+        }
+        if (friends.length > 1) {
+          final baseShare = splitOwedMinor ~/ friends.length;
+          final remainder = splitOwedMinor % friends.length;
+          for (var i = 0; i < friends.length; i++) {
+            final share = baseShare + (i < remainder ? 1 : 0);
+            if (share <= 0) continue;
+            await splitsRepo.addSplitIou(
               transactionId: saved.id,
-              title: _noteCtrl.text.trim().isNotEmpty
-                  ? _noteCtrl.text.trim()
-                  : 'Shared Expense',
+              title: splitTitle,
               totalMinor: amountMinor,
-              owedMinor: splitOwedMinor,
-              counterparty: _splitPersonCtrl.text.trim().isEmpty
-                  ? null
-                  : _splitPersonCtrl.text.trim(),
+              owedMinor: share,
+              counterparty: friends[i],
             );
+          }
+        } else {
+          await splitsRepo.addSplitIou(
+            transactionId: saved.id,
+            title: splitTitle,
+            totalMinor: amountMinor,
+            owedMinor: splitOwedMinor,
+            counterparty: friends.first,
+          );
+        }
       }
       if (_pendingReceiptFile != null) {
         final stored = await ref
@@ -577,6 +637,24 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
       recentMerchants.addAll(const ['Swiggy', 'Uber', 'Amazon']);
     }
 
+    final existingSplits = ref.read(splitIousStreamProvider).value ?? const [];
+    final seenFriends = <String>{};
+    final recentSplitFriends = <String>[];
+    for (final s in existingSplits) {
+      final cp = s.counterparty?.trim() ?? '';
+      if (cp.isNotEmpty && seenFriends.add(cp.toLowerCase())) {
+        recentSplitFriends.add(cp);
+        if (recentSplitFriends.length >= 6) break;
+      }
+    }
+
+    var totalMinorForSplit = 0;
+    try {
+      if (_amountText.isNotEmpty) {
+        totalMinorForSplit = Money.parseToMinor(_amountText);
+      }
+    } catch (_) {}
+
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -602,10 +680,45 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
               showSplitOption: _type == TransactionType.expense &&
                   widget.existingTransaction == null,
               splitEnabled: _splitEnabled,
+              totalExpenseMinor: totalMinorForSplit,
+              splitMode: _splitMode,
+              splitPeopleCount: _splitPeopleCount,
+              splitFriends: _splitFriends,
+              recentSplitFriends: recentSplitFriends,
+              splitOwedMinor: _computeSplitOwedMinor(totalMinorForSplit),
               splitPersonCtrl: _splitPersonCtrl,
               splitOwedCtrl: _splitOwedCtrl,
+              splitPercentCtrl: _splitPercentCtrl,
               onSplitChanged: (v) {
                 setState(() => _splitEnabled = v);
+                _detailsRevision.value++;
+              },
+              onSplitModeChanged: (m) {
+                setState(() => _splitMode = m);
+                _detailsRevision.value++;
+              },
+              onSplitPeopleChanged: (count) {
+                setState(() => _splitPeopleCount = count.clamp(2, 20));
+                _detailsRevision.value++;
+              },
+              onAddSplitFriend: (name) {
+                final trimmed = name.trim();
+                if (trimmed.isEmpty) return;
+                setState(() {
+                  if (!_splitFriends.any(
+                    (f) => f.toLowerCase() == trimmed.toLowerCase(),
+                  )) {
+                    _splitFriends.add(trimmed);
+                  }
+                });
+                _detailsRevision.value++;
+              },
+              onRemoveSplitFriend: (name) {
+                setState(() => _splitFriends.remove(name));
+                _detailsRevision.value++;
+              },
+              onSplitValueChanged: () {
+                setState(() {});
                 _detailsRevision.value++;
               },
               onPickTags: () async {
@@ -633,8 +746,12 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
                   _selectedTagIds.clear();
                   _pendingReceiptFile = null;
                   _splitEnabled = false;
+                  _splitMode = _SplitMode.equal;
+                  _splitPeopleCount = 2;
+                  _splitFriends.clear();
                   _splitPersonCtrl.clear();
                   _splitOwedCtrl.clear();
+                  _splitPercentCtrl.text = '50';
                 });
                 _detailsRevision.value++;
               },
@@ -1013,14 +1130,18 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
             final previewText =
                 calcResult != null ? _formatCalcResult(calcResult) : null;
 
-            // 3D Y-axis Split-Flap flip for the top metadata card <-> formula box
-            final flipAngle = t * math.pi;
-            final showBack = t >= 0.5;
-            final frontHeight = 136.0;
-            final backHeight = 84.0;
+            // Smooth height-morph + vertical slide/scale crossfade for metadata card <-> formula box
+            const frontHeight = 136.0;
+            const backHeight = 84.0;
+            final easedT = Curves.easeInOutCubic.transform(t);
             final cardHeight =
-                lerpDouble(frontHeight, backHeight, Curves.easeInOutCubic.transform(t)) ??
-                    frontHeight;
+                lerpDouble(frontHeight, backHeight, easedT) ?? frontHeight;
+            final frontOpacity = (1.0 - (t / 0.55)).clamp(0.0, 1.0);
+            final backOpacity = ((t - 0.35) / 0.65).clamp(0.0, 1.0);
+            final frontScale = lerpDouble(1.0, 0.96, t) ?? 1.0;
+            final backScale = lerpDouble(0.96, 1.0, t) ?? 1.0;
+            final frontOffsetY = -14.0 * t;
+            final backOffsetY = 14.0 * (1.0 - t);
 
             return Column(
               mainAxisSize: MainAxisSize.min,
@@ -1028,187 +1149,252 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
                 SizedBox(
                   width: double.infinity,
                   height: cardHeight,
-                  child: Transform(
-                    alignment: Alignment.center,
-                    transform: Matrix4.identity()
-                      ..setEntry(3, 2, 0.001)
-                      ..rotateY(flipAngle),
-                    child: showBack
-                        ? Transform(
-                            alignment: Alignment.center,
-                            transform: Matrix4.identity()..rotateY(math.pi),
-                            child: GlassCard(
-                              level: GlassSurfaceLevel.glass,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 10,
-                              ),
-                              child: SizedBox(
-                                width: double.infinity,
-                                child: Row(
-                                  children: [
-                                    // Quick '%' operator pill on the left
-                                    Material(
-                                      color: colors.primaryAccent
-                                          .withValues(alpha: 0.14),
-                                      borderRadius: BorderRadius.circular(14),
-                                      child: InkWell(
-                                        borderRadius: BorderRadius.circular(14),
-                                        onTap: () {
-                                          if (ref.read(hapticFeedbackProvider)) {
-                                            HapticFeedback.lightImpact();
-                                          }
-                                          _onCalcKey('%');
-                                        },
-                                        child: Container(
-                                          width: 44,
-                                          height: 48,
-                                          alignment: Alignment.center,
-                                          decoration: BoxDecoration(
-                                            borderRadius:
-                                                BorderRadius.circular(14),
-                                            border: Border.all(
-                                              color: colors.primaryAccent
-                                                  .withValues(alpha: 0.30),
-                                            ),
-                                          ),
-                                          child: Text(
-                                            '%',
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .titleMedium
-                                                ?.copyWith(
-                                                  fontWeight: FontWeight.w800,
-                                                  color: colors.primaryAccent,
-                                                ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 12),
-                                    Expanded(
+                  child: ClipRect(
+                    child: Stack(
+                      clipBehavior: Clip.hardEdge,
+                      children: [
+                        if (frontOpacity > 0)
+                          Positioned(
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            height: frontHeight,
+                            child: IgnorePointer(
+                              ignoring: t >= 0.5,
+                              child: Opacity(
+                                opacity: frontOpacity,
+                                child: Transform.translate(
+                                  offset: Offset(0, frontOffsetY),
+                                  child: Transform.scale(
+                                    scale: frontScale,
+                                    child: GlassCard(
+                                      level: GlassSurfaceLevel.standard,
+                                      padding: const EdgeInsets.all(10),
                                       child: Column(
                                         mainAxisAlignment:
                                             MainAxisAlignment.center,
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.end,
                                         children: [
-                                          SingleChildScrollView(
-                                            scrollDirection: Axis.horizontal,
-                                            reverse: true,
-                                            child: Text(
-                                              _calcExpr.isNotEmpty
-                                                  ? _calcExpr
-                                                  : '0',
-                                              maxLines: 1,
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .titleMedium
-                                                  ?.copyWith(
-                                                    fontWeight: FontWeight.w600,
-                                                    letterSpacing: 0.5,
-                                                    color: _calcExpr.isNotEmpty
-                                                        ? colors.textPrimary
-                                                        : colors.textSecondary
-                                                            .withValues(
-                                                                alpha: 0.6),
-                                                  ),
-                                            ),
-                                          ),
-                                          const SizedBox(height: 2),
-                                          Text(
-                                            previewText != null
-                                                ? '= ₹$previewText'
-                                                : '= ₹0',
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .headlineSmall
-                                                ?.copyWith(
-                                                  fontWeight: FontWeight.w800,
-                                                  color: previewText != null
-                                                      ? colors.primaryAccent
-                                                      : colors.textSecondary
-                                                          .withValues(
-                                                              alpha: 0.55),
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: _CompactSelector(
+                                                  icon: selectedCat != null
+                                                      ? categoryIconFor(
+                                                          selectedCat.icon)
+                                                      : Icons.category_rounded,
+                                                  iconColor: selectedCat != null
+                                                      ? Color(selectedCat.color)
+                                                      : accent,
+                                                  label: 'Category',
+                                                  value: selectedCat?.name ??
+                                                      'Select',
+                                                  onTap: () => _pickCategory(
+                                                      filteredCats),
                                                 ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: _CompactSelector(
+                                                  icon: Icons
+                                                      .account_balance_wallet_rounded,
+                                                  iconColor:
+                                                      colors.primaryAccent,
+                                                  label: 'Account',
+                                                  value:
+                                                      selectedAccount?.name ??
+                                                          'Select',
+                                                  onTap: () => _pickAccount(
+                                                      accounts, (id) {
+                                                    setState(
+                                                        () => _accountId = id);
+                                                  }),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 8),
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: _CompactSelector(
+                                                  icon: Icons.schedule_rounded,
+                                                  iconColor: colors.transfer,
+                                                  label: 'Date & Time',
+                                                  value: DateFormat(
+                                                          'dd MMM, hh:mm a')
+                                                      .format(_selectedDate),
+                                                  onTap: _pickDateTime,
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: _CompactSelector(
+                                                  icon: Icons.tune_rounded,
+                                                  iconColor:
+                                                      colors.primaryAccent,
+                                                  label: 'More Details',
+                                                  value: detailsValue,
+                                                  onTap: () =>
+                                                      _openMoreDetailsSheet(
+                                                          tags),
+                                                ),
+                                              ),
+                                            ],
                                           ),
                                         ],
                                       ),
                                     ),
-                                  ],
+                                  ),
                                 ),
                               ),
                             ),
-                          )
-                        : GlassCard(
-                            level: GlassSurfaceLevel.standard,
-                            padding: const EdgeInsets.all(10),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: _CompactSelector(
-                                        icon: selectedCat != null
-                                            ? categoryIconFor(selectedCat.icon)
-                                            : Icons.category_rounded,
-                                        iconColor: selectedCat != null
-                                            ? Color(selectedCat.color)
-                                            : accent,
-                                        label: 'Category',
-                                        value: selectedCat?.name ?? 'Select',
-                                        onTap: () =>
-                                            _pickCategory(filteredCats),
+                          ),
+                        if (backOpacity > 0)
+                          Positioned(
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            height: backHeight,
+                            child: IgnorePointer(
+                              ignoring: t < 0.5,
+                              child: Opacity(
+                                opacity: backOpacity,
+                                child: Transform.translate(
+                                  offset: Offset(0, backOffsetY),
+                                  child: Transform.scale(
+                                    scale: backScale,
+                                    child: GlassCard(
+                                      level: GlassSurfaceLevel.glass,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 10,
+                                      ),
+                                      child: SizedBox(
+                                        width: double.infinity,
+                                        child: Row(
+                                          children: [
+                                            // Quick '%' operator pill on the left
+                                            Material(
+                                              color: colors.primaryAccent
+                                                  .withValues(alpha: 0.14),
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                              child: InkWell(
+                                                borderRadius:
+                                                    BorderRadius.circular(14),
+                                                onTap: () {
+                                                  if (ref.read(
+                                                      hapticFeedbackProvider)) {
+                                                    HapticFeedback
+                                                        .lightImpact();
+                                                  }
+                                                  _onCalcKey('%');
+                                                },
+                                                child: Container(
+                                                  width: 44,
+                                                  height: 48,
+                                                  alignment: Alignment.center,
+                                                  decoration: BoxDecoration(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                            14),
+                                                    border: Border.all(
+                                                      color: colors
+                                                          .primaryAccent
+                                                          .withValues(
+                                                              alpha: 0.30),
+                                                    ),
+                                                  ),
+                                                  child: Text(
+                                                    '%',
+                                                    style: Theme.of(context)
+                                                        .textTheme
+                                                        .titleMedium
+                                                        ?.copyWith(
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                          color: colors
+                                                              .primaryAccent,
+                                                        ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 12),
+                                            Expanded(
+                                              child: Column(
+                                                mainAxisAlignment:
+                                                    MainAxisAlignment.center,
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.end,
+                                                children: [
+                                                  SingleChildScrollView(
+                                                    scrollDirection:
+                                                        Axis.horizontal,
+                                                    reverse: true,
+                                                    child: Text(
+                                                      _calcExpr.isNotEmpty
+                                                          ? _calcExpr
+                                                          : '0',
+                                                      maxLines: 1,
+                                                      style: Theme.of(context)
+                                                          .textTheme
+                                                          .titleMedium
+                                                          ?.copyWith(
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                            letterSpacing: 0.5,
+                                                            color: _calcExpr
+                                                                    .isNotEmpty
+                                                                ? colors
+                                                                    .textPrimary
+                                                                : colors
+                                                                    .textSecondary
+                                                                    .withValues(
+                                                                        alpha:
+                                                                            0.6),
+                                                          ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(height: 2),
+                                                  Text(
+                                                    previewText != null
+                                                        ? '= ₹$previewText'
+                                                        : '= ₹0',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: Theme.of(context)
+                                                        .textTheme
+                                                        .headlineSmall
+                                                        ?.copyWith(
+                                                          fontWeight:
+                                                              FontWeight.w800,
+                                                          color: previewText !=
+                                                                  null
+                                                              ? colors
+                                                                  .primaryAccent
+                                                              : colors
+                                                                  .textSecondary
+                                                                  .withValues(
+                                                                      alpha:
+                                                                          0.55),
+                                                        ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                        ),
                                       ),
                                     ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: _CompactSelector(
-                                        icon: Icons
-                                            .account_balance_wallet_rounded,
-                                        iconColor: colors.primaryAccent,
-                                        label: 'Account',
-                                        value:
-                                            selectedAccount?.name ?? 'Select',
-                                        onTap: () =>
-                                            _pickAccount(accounts, (id) {
-                                          setState(() => _accountId = id);
-                                        }),
-                                      ),
-                                    ),
-                                  ],
+                                  ),
                                 ),
-                                const SizedBox(height: 8),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: _CompactSelector(
-                                        icon: Icons.schedule_rounded,
-                                        iconColor: colors.transfer,
-                                        label: 'Date & Time',
-                                        value: DateFormat('dd MMM, hh:mm a')
-                                            .format(_selectedDate),
-                                        onTap: _pickDateTime,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: _CompactSelector(
-                                        icon: Icons.tune_rounded,
-                                        iconColor: colors.primaryAccent,
-                                        label: 'More Details',
-                                        value: detailsValue,
-                                        onTap: () => _openMoreDetailsSheet(tags),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
+                              ),
                             ),
                           ),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -2847,9 +3033,21 @@ class _MoreDetailsBottomSheet extends StatelessWidget {
     required this.scanningReceipt,
     required this.showSplitOption,
     required this.splitEnabled,
+    required this.totalExpenseMinor,
+    required this.splitMode,
+    required this.splitPeopleCount,
+    required this.splitFriends,
+    required this.recentSplitFriends,
+    required this.splitOwedMinor,
     required this.splitPersonCtrl,
     required this.splitOwedCtrl,
+    required this.splitPercentCtrl,
     required this.onSplitChanged,
+    required this.onSplitModeChanged,
+    required this.onSplitPeopleChanged,
+    required this.onAddSplitFriend,
+    required this.onRemoveSplitFriend,
+    required this.onSplitValueChanged,
     required this.onPickTags,
     required this.onPickReceipt,
     required this.onRemoveReceipt,
@@ -2869,9 +3067,21 @@ class _MoreDetailsBottomSheet extends StatelessWidget {
   final bool scanningReceipt;
   final bool showSplitOption;
   final bool splitEnabled;
+  final int totalExpenseMinor;
+  final _SplitMode splitMode;
+  final int splitPeopleCount;
+  final List<String> splitFriends;
+  final List<String> recentSplitFriends;
+  final int splitOwedMinor;
   final TextEditingController splitPersonCtrl;
   final TextEditingController splitOwedCtrl;
+  final TextEditingController splitPercentCtrl;
   final ValueChanged<bool> onSplitChanged;
+  final ValueChanged<_SplitMode> onSplitModeChanged;
+  final ValueChanged<int> onSplitPeopleChanged;
+  final ValueChanged<String> onAddSplitFriend;
+  final ValueChanged<String> onRemoveSplitFriend;
+  final VoidCallback onSplitValueChanged;
   final VoidCallback onPickTags;
   final VoidCallback onPickReceipt;
   final VoidCallback onRemoveReceipt;
@@ -3209,14 +3419,350 @@ class _MoreDetailsBottomSheet extends StatelessWidget {
                       ],
                     ),
                     if (splitEnabled) ...[
-                      const SizedBox(height: 8),
+                      const SizedBox(height: 10),
+                      // 1. Split Mode Pills (Equal / Exact ₹ / %)
+                      Row(
+                        children: [
+                          for (var i = 0; i < 3; i++) ...[
+                            if (i > 0) const SizedBox(width: 6),
+                            Expanded(
+                              child: Builder(
+                                builder: (context) {
+                                  const modes = [
+                                    (_SplitMode.equal, 'Equal'),
+                                    (_SplitMode.exact, 'Exact ₹'),
+                                    (_SplitMode.percent, 'Percent %'),
+                                  ];
+                                  final (mode, label) = modes[i];
+                                  final selected = splitMode == mode;
+                                  return GestureDetector(
+                                    onTap: () => onSplitModeChanged(mode),
+                                    child: AnimatedContainer(
+                                      duration:
+                                          const Duration(milliseconds: 160),
+                                      padding: const EdgeInsets.symmetric(
+                                        vertical: 8,
+                                      ),
+                                      alignment: Alignment.center,
+                                      decoration: BoxDecoration(
+                                        color: selected
+                                            ? colors.income
+                                                .withValues(alpha: 0.14)
+                                            : colors.surface,
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                          color: selected
+                                              ? colors.income
+                                              : borderCol,
+                                          width: selected ? 1.4 : 1.0,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        label,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: selected
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                          color: selected
+                                              ? colors.income
+                                              : colors.textSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+
+                      // 2. Mode-specific input
+                      if (splitMode == _SplitMode.equal) ...[
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.surface,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: borderCol),
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.group_outlined,
+                                size: 17,
+                                color: colors.textSecondary,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  splitFriends.isNotEmpty
+                                      ? 'Split ${splitFriends.length + 1} ways (You + ${splitFriends.length})'
+                                      : 'Split between $splitPeopleCount people',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: colors.textPrimary,
+                                  ),
+                                ),
+                              ),
+                              if (splitFriends.isEmpty) ...[
+                                GestureDetector(
+                                  onTap: splitPeopleCount > 2
+                                      ? () => onSplitPeopleChanged(
+                                            splitPeopleCount - 1,
+                                          )
+                                      : null,
+                                  child: Container(
+                                    width: 28,
+                                    height: 28,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: splitPeopleCount > 2
+                                          ? colors.income
+                                              .withValues(alpha: 0.14)
+                                          : colors.backgroundStart
+                                              .withValues(alpha: 0.5),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: splitPeopleCount > 2
+                                            ? colors.income
+                                            : borderCol,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      '−',
+                                      style: TextStyle(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w700,
+                                        height: 1.0,
+                                        color: splitPeopleCount > 2
+                                            ? colors.income
+                                            : colors.textSecondary
+                                                .withValues(alpha: 0.55),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                  ),
+                                  child: Text(
+                                    '$splitPeopleCount',
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      color: colors.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                                GestureDetector(
+                                  onTap: splitPeopleCount < 20
+                                      ? () => onSplitPeopleChanged(
+                                            splitPeopleCount + 1,
+                                          )
+                                      : null,
+                                  child: Container(
+                                    width: 28,
+                                    height: 28,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: splitPeopleCount < 20
+                                          ? colors.income
+                                              .withValues(alpha: 0.14)
+                                          : colors.backgroundStart
+                                              .withValues(alpha: 0.5),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color: splitPeopleCount < 20
+                                            ? colors.income
+                                            : borderCol,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      '+',
+                                      style: TextStyle(
+                                        fontSize: 18,
+                                        fontWeight: FontWeight.w700,
+                                        height: 1.0,
+                                        color: splitPeopleCount < 20
+                                            ? colors.income
+                                            : colors.textSecondary
+                                                .withValues(alpha: 0.55),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ] else if (splitMode == _SplitMode.exact) ...[
+                        TextField(
+                          controller: splitOwedCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          onChanged: (_) => onSplitValueChanged(),
+                          decoration: InputDecoration(
+                            labelText: 'Amount owed to you',
+                            hintText: 'e.g. 250',
+                            prefixText: '₹ ',
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 10,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              borderSide: BorderSide(color: borderCol),
+                            ),
+                          ),
+                        ),
+                        if (totalExpenseMinor > 0) ...[
+                          const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              for (final frac in const [
+                                ('50%', 0.50),
+                                ('67%', 2 / 3),
+                                ('75%', 0.75),
+                              ]) ...[
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: GestureDetector(
+                                    onTap: () {
+                                      final owed =
+                                          (totalExpenseMinor * frac.$2).round();
+                                      final rupees = owed / 100.0;
+                                      splitOwedCtrl.text = rupees ==
+                                              rupees.roundToDouble()
+                                          ? '${rupees.round()}'
+                                          : rupees.toStringAsFixed(2);
+                                      onSplitValueChanged();
+                                    },
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 6,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: colors.surface,
+                                        borderRadius: BorderRadius.circular(8),
+                                        border: Border.all(color: borderCol),
+                                      ),
+                                      child: Text(
+                                        frac.$1,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: colors.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ],
+                      ] else ...[
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: splitPercentCtrl,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                  decimal: true,
+                                ),
+                                onChanged: (_) => onSplitValueChanged(),
+                                decoration: InputDecoration(
+                                  labelText: '% owed to you',
+                                  hintText: '50',
+                                  suffixText: '%',
+                                  isDense: true,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 10,
+                                  ),
+                                  border: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(10),
+                                    borderSide: BorderSide(color: borderCol),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            for (final pct in const ['25', '50', '75'])
+                              Padding(
+                                padding: const EdgeInsets.only(left: 4),
+                                child: GestureDetector(
+                                  onTap: () {
+                                    splitPercentCtrl.text = pct;
+                                    onSplitValueChanged();
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: splitPercentCtrl.text.trim() == pct
+                                          ? colors.income
+                                              .withValues(alpha: 0.14)
+                                          : colors.surface,
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(
+                                        color:
+                                            splitPercentCtrl.text.trim() == pct
+                                                ? colors.income
+                                                : borderCol,
+                                      ),
+                                    ),
+                                    child: Text(
+                                      '$pct%',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight:
+                                            splitPercentCtrl.text.trim() == pct
+                                                ? FontWeight.w700
+                                                : FontWeight.w500,
+                                        color:
+                                            splitPercentCtrl.text.trim() == pct
+                                                ? colors.income
+                                                : colors.textPrimary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+
+                      // 3. Friends / Participants input + chips + recent people
                       Row(
                         children: [
                           Expanded(
                             child: TextField(
                               controller: splitPersonCtrl,
+                              textCapitalization: TextCapitalization.words,
+                              onSubmitted: (val) {
+                                if (val.trim().isNotEmpty) {
+                                  onAddSplitFriend(val);
+                                  splitPersonCtrl.clear();
+                                }
+                              },
                               decoration: InputDecoration(
-                                hintText: 'Friend / Group',
+                                hintText: 'Friend / Group (tap + to add many)',
                                 isDense: true,
                                 contentPadding: const EdgeInsets.symmetric(
                                   horizontal: 10,
@@ -3230,29 +3776,217 @@ class _MoreDetailsBottomSheet extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          Expanded(
-                            child: TextField(
-                              controller: splitOwedCtrl,
-                              keyboardType:
-                                  const TextInputType.numberWithOptions(
-                                decimal: true,
+                          GestureDetector(
+                            onTap: () {
+                              final val = splitPersonCtrl.text.trim();
+                              if (val.isNotEmpty) {
+                                onAddSplitFriend(val);
+                                splitPersonCtrl.clear();
+                              }
+                            },
+                            child: Container(
+                              width: 38,
+                              height: 38,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: colors.income.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: colors.income.withValues(alpha: 0.55),
+                                ),
                               ),
-                              decoration: InputDecoration(
-                                hintText: 'Owed ₹ (50% default)',
-                                isDense: true,
-                                contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 10,
-                                ),
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                  borderSide: BorderSide(color: borderCol),
-                                ),
+                              child: Icon(
+                                Icons.add_rounded,
+                                size: 20,
+                                color: colors.income,
                               ),
                             ),
                           ),
                         ],
                       ),
+                      if (splitFriends.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final f in splitFriends)
+                              Container(
+                                padding:
+                                    const EdgeInsets.fromLTRB(9, 5, 6, 5),
+                                decoration: BoxDecoration(
+                                  color: colors.income.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color:
+                                        colors.income.withValues(alpha: 0.45),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.person_outline_rounded,
+                                      size: 14,
+                                      color: colors.income,
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      f,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        color: colors.income,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    GestureDetector(
+                                      onTap: () => onRemoveSplitFriend(f),
+                                      child: Icon(
+                                        Icons.close_rounded,
+                                        size: 14,
+                                        color: colors.income,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                      if (recentSplitFriends.any(
+                        (r) => !splitFriends.any(
+                          (f) => f.toLowerCase() == r.toLowerCase(),
+                        ),
+                      )) ...[
+                        const SizedBox(height: 6),
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              Text(
+                                'Recent: ',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: colors.textSecondary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              for (final r in recentSplitFriends)
+                                if (!splitFriends.any(
+                                  (f) => f.toLowerCase() == r.toLowerCase(),
+                                ))
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 6),
+                                    child: GestureDetector(
+                                      onTap: () => onAddSplitFriend(r),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 9,
+                                          vertical: 5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: colors.surface,
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                          border: Border.all(color: borderCol),
+                                        ),
+                                        child: Text(
+                                          '+ $r',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: colors.textPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                            ],
+                          ),
+                        ),
+                      ],
+
+                      // 4. Live Split Summary Banner
+                      if (totalExpenseMinor > 0) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.income.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: colors.income.withValues(alpha: 0.28),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Your Share (Net)',
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: colors.textSecondary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      Money.format(
+                                        (totalExpenseMinor - splitOwedMinor)
+                                            .clamp(0, totalExpenseMinor),
+                                      ),
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w800,
+                                        color: colors.textPrimary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              Container(
+                                width: 1,
+                                height: 28,
+                                color: borderCol,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      splitFriends.length > 1
+                                          ? 'Owed (${splitFriends.length} people)'
+                                          : 'Owed to You',
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: colors.textSecondary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      Money.format(splitOwedMinor),
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w800,
+                                        color: colors.income,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                       const SizedBox(height: 6),
                     ],
                   ],

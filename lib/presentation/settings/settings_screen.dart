@@ -545,7 +545,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                     title: const Text('About & Developer'),
                     subtitle: const Text(
-                      'Muhammed Zaheer R • v1.0.3',
+                      'Muhammed Zaheer R • v1.0.5',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -2502,7 +2502,7 @@ class _AboutDeveloperPage extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Vaulta • v1.0.3',
+                          'Vaulta • v1.0.5',
                           style:
                               Theme.of(context).textTheme.titleSmall?.copyWith(
                                     fontWeight: FontWeight.w800,

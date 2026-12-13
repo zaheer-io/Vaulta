@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
-import '../../core/utils/date_utils.dart';
 import '../../domain/entities/account.dart';
 import '../../domain/entities/category.dart';
 import '../../domain/entities/saved_location.dart';
@@ -527,17 +526,19 @@ class WalletRepository {
     return rows.map((r) => r.tagId).toList();
   }
 
-  /// Checks if a transaction with the same day, amount, account, and
-  /// description already exists (non-blocking duplicate warning).
+  /// Checks if a matching transaction (same type, amount, account, category,
+  /// description) was logged within 2 minutes (prevents accidental double-taps
+  /// without blocking legitimate repeat purchases on the same day).
   Future<bool> hasLikelyDuplicate({
     required TransactionType type,
     required int amountMinor,
     required String accountId,
+    String? categoryId,
     required DateTime transactionAt,
     String? description,
   }) async {
-    final start = VaultaDateUtils.startOfDay(transactionAt);
-    final end = VaultaDateUtils.endOfDay(transactionAt);
+    final start = transactionAt.subtract(const Duration(minutes: 2));
+    final end = transactionAt.add(const Duration(minutes: 2));
     final candidates = await (_db.select(_db.transactions)
           ..where(
             (t) =>
@@ -545,13 +546,15 @@ class WalletRepository {
                 t.type.equals(type.name) &
                 t.amountMinor.equals(amountMinor) &
                 t.accountId.equals(accountId) &
+                (categoryId == null
+                    ? t.categoryId.isNull()
+                    : t.categoryId.equals(categoryId)) &
                 t.transactionAt.isBetweenValues(start, end),
           ))
         .get();
 
     if (candidates.isEmpty) return false;
     final cleanDesc = (description ?? '').trim().toLowerCase();
-    if (cleanDesc.isEmpty) return true;
     return candidates.any(
       (c) => (c.description ?? '').trim().toLowerCase() == cleanDesc,
     );

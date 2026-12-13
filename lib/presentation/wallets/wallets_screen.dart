@@ -12,6 +12,7 @@ import '../widgets/glass_card.dart';
 import '../widgets/money_text.dart';
 import 'account_detail_screen.dart';
 import 'add_edit_account_screen.dart';
+import 'net_worth_screen.dart';
 
 class WalletsScreen extends ConsumerStatefulWidget {
   const WalletsScreen({super.key});
@@ -58,10 +59,25 @@ class _WalletsScreenState extends ConsumerState<WalletsScreen> {
                   'Wallets',
                   style: Theme.of(context).textTheme.headlineMedium,
                 ),
-                IconButton.filledTonal(
-                  tooltip: 'Add Wallet',
-                  onPressed: () => _openAccountForm(context, ref),
-                  icon: const Icon(Icons.add_rounded),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextButton.icon(
+                      onPressed: () => Navigator.of(context).push(
+                        VaultaPageRoute(
+                          builder: (_) => const NetWorthScreen(),
+                        ),
+                      ),
+                      icon: const Icon(Icons.trending_up_rounded, size: 18),
+                      label: const Text('Net Worth'),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton.filledTonal(
+                      tooltip: 'Add Wallet',
+                      onPressed: () => _openAccountForm(context, ref),
+                      icon: const Icon(Icons.add_rounded),
+                    ),
+                  ],
                 ),
               ],
             ),

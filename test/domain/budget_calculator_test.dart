@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:vaulta/domain/entities/budget.dart';
+import 'package:vaulta/domain/entities/category.dart';
 import 'package:vaulta/domain/entities/transaction_record.dart';
+import 'package:vaulta/domain/usecases/analytics_calculator.dart';
 import 'package:vaulta/domain/usecases/budget_calculator.dart';
 
 void main() {
@@ -124,5 +126,220 @@ void main() {
       BudgetCalculator.detectNewThresholds(status, {50, 75}),
       [90],
     );
+  });
+
+  test(
+      'supports total monthly/daily budgets alongside multi-category budgets',
+      () {
+    final totalMonthly = BudgetEntity(
+      id: 'b_m_total',
+      name: 'Monthly Budget',
+      budgetType: BudgetType.monthlyOverall,
+      amountMinor: 1200000, // ₹12,000
+      startDate: now,
+      createdAt: now,
+      updatedAt: now,
+    );
+    final totalDaily = BudgetEntity(
+      id: 'b_d_total',
+      name: 'Daily Budget',
+      budgetType: BudgetType.daily,
+      amountMinor: 15000, // ₹150
+      startDate: now,
+      createdAt: now,
+      updatedAt: now,
+    );
+    final foodAndFuelDaily = BudgetEntity(
+      id: 'b_d_food_fuel',
+      name: 'Food & Fuel Daily',
+      budgetType: BudgetType.daily,
+      amountMinor: 15000, // ₹150
+      recurrenceRule: const BudgetScopeConfig(
+        categoryIds: ['cat_exp_food', 'cat_exp_fuel'],
+      ).encode(),
+      startDate: now,
+      createdAt: now,
+      updatedAt: now,
+    );
+
+    final txs = [
+      TransactionRecord(
+        id: 't_book',
+        type: TransactionType.expense,
+        amountMinor: 50000, // ₹500 book
+        currencyCode: 'INR',
+        accountId: 'acc_1',
+        categoryId: 'cat_exp_books',
+        transactionAt: now,
+        createdAt: now,
+        updatedAt: now,
+      ),
+      TransactionRecord(
+        id: 't_food',
+        type: TransactionType.expense,
+        amountMinor: 10000, // ₹100 food
+        currencyCode: 'INR',
+        accountId: 'acc_1',
+        categoryId: 'cat_exp_food',
+        transactionAt: now,
+        createdAt: now,
+        updatedAt: now,
+      ),
+      TransactionRecord(
+        id: 't_fuel',
+        type: TransactionType.expense,
+        amountMinor: 4000, // ₹40 fuel
+        currencyCode: 'INR',
+        accountId: 'acc_1',
+        categoryId: 'cat_exp_fuel',
+        transactionAt: now,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    ];
+
+    final monthlyStatus = BudgetCalculator.evaluate(totalMonthly, txs, now);
+    expect(monthlyStatus.spentMinor, 64000); // ₹640 total
+    expect(monthlyStatus.isOverBudget, isFalse);
+
+    final dailyStatus = BudgetCalculator.evaluate(totalDaily, txs, now);
+    expect(dailyStatus.spentMinor, 64000); // ₹640 exceeds ₹150 daily cap
+    expect(dailyStatus.isOverBudget, isTrue);
+
+    final foodFuelStatus =
+        BudgetCalculator.evaluate(foodAndFuelDaily, txs, now);
+    expect(foodFuelStatus.spentMinor, 14000); // Only Food (₹100) + Fuel (₹40)
+    expect(foodFuelStatus.isOverBudget, isFalse);
+  });
+
+  test('projects budget exceed date and detects unusual spend anomalies', () {
+    final refNow = DateTime(2026, 11, 10, 12, 0);
+    final foodBudget = BudgetEntity(
+      id: 'b_food',
+      name: 'Food Budget',
+      budgetType: BudgetType.categorySpecific,
+      amountMinor: 300000, // ₹3,000
+      categoryId: 'cat_exp_food',
+      startDate: DateTime(2026, 11, 1),
+      createdAt: refNow,
+      updatedAt: refNow,
+    );
+    final categories = [
+      const CategoryEntity(
+        id: 'cat_exp_food',
+        name: 'Food',
+        type: 'expense',
+        icon: 'restaurant',
+        color: 0xFFF04475,
+      ),
+    ];
+
+    final txs = [
+      // Prior 2 months avg = ₹1,000
+      TransactionRecord(
+        id: 'p1',
+        type: TransactionType.expense,
+        amountMinor: 100000,
+        currencyCode: 'INR',
+        accountId: 'acc_1',
+        categoryId: 'cat_exp_food',
+        transactionAt: DateTime(2026, 10, 12),
+        createdAt: refNow,
+        updatedAt: refNow,
+      ),
+      TransactionRecord(
+        id: 'p2',
+        type: TransactionType.expense,
+        amountMinor: 100000,
+        currencyCode: 'INR',
+        accountId: 'acc_1',
+        categoryId: 'cat_exp_food',
+        transactionAt: DateTime(2026, 9, 12),
+        createdAt: refNow,
+        updatedAt: refNow,
+      ),
+      // Current month: ₹1,500 spent in 10 days -> ₹150/day -> remaining ₹1,500 -> +10 days = Nov 20
+      TransactionRecord(
+        id: 'c1',
+        type: TransactionType.expense,
+        amountMinor: 150000,
+        currencyCode: 'INR',
+        accountId: 'acc_1',
+        categoryId: 'cat_exp_food',
+        transactionAt: DateTime(2026, 11, 8),
+        createdAt: refNow,
+        updatedAt: refNow,
+      ),
+    ];
+
+    final status = BudgetCalculator.evaluate(foodBudget, txs, refNow);
+    expect(status.projectedExceedDate(refNow), DateTime(2026, 11, 20));
+
+    final anomalies = AnalyticsCalculator.detectSpendingAnomalies(
+      txs,
+      categories,
+      refNow,
+    );
+    expect(anomalies.length, 1);
+    expect(anomalies.first.categoryName, 'Food');
+    expect(anomalies.first.increasePercent, closeTo(50.0, 0.1));
+  });
+
+  test('builds monthly recap summary with category delta and top merchant', () {
+    final month = DateTime(2026, 11, 1);
+    final cats = [
+      const CategoryEntity(
+        id: 'cat_exp_food',
+        name: 'Food',
+        type: 'expense',
+        icon: 'restaurant',
+        color: 0xFFF04475,
+      ),
+    ];
+    final txs = [
+      TransactionRecord(
+        id: 'prev_food',
+        type: TransactionType.expense,
+        amountMinor: 100000, // ₹1,000 in Oct
+        currencyCode: 'INR',
+        accountId: 'acc_1',
+        categoryId: 'cat_exp_food',
+        transactionAt: DateTime(2026, 10, 10),
+        createdAt: month,
+        updatedAt: month,
+      ),
+      TransactionRecord(
+        id: 'cur_inc',
+        type: TransactionType.income,
+        amountMinor: 500000, // ₹5,000 income in Nov
+        currencyCode: 'INR',
+        accountId: 'acc_1',
+        transactionAt: DateTime(2026, 11, 2),
+        createdAt: month,
+        updatedAt: month,
+      ),
+      TransactionRecord(
+        id: 'cur_food',
+        type: TransactionType.expense,
+        amountMinor: 88000, // ₹880 in Nov -> 12% less than Oct
+        currencyCode: 'INR',
+        accountId: 'acc_1',
+        categoryId: 'cat_exp_food',
+        description: 'Swiggy',
+        transactionAt: DateTime(2026, 11, 14),
+        createdAt: month,
+        updatedAt: month,
+      ),
+    ];
+
+    final recap = AnalyticsCalculator.buildMonthlyRecap(txs, cats, month);
+    expect(recap.totalIncomeMinor, 500000);
+    expect(recap.totalExpenseMinor, 88000);
+    expect(recap.netSavingsMinor, 412000);
+    expect(recap.topMerchant, 'Swiggy');
+    expect(recap.biggestCategoryDelta, isNotNull);
+    expect(recap.biggestCategoryDelta!.categoryName, 'Food');
+    expect(recap.biggestCategoryDelta!.deltaPercent, closeTo(-12.0, 0.1));
+    expect(recap.biggestSpendDay, DateTime(2026, 11, 14));
   });
 }

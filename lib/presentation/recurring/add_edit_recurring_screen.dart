@@ -11,6 +11,7 @@ import '../../domain/entities/account.dart';
 import '../../domain/entities/category.dart';
 import '../../domain/entities/recurring_rule.dart';
 import '../widgets/glass_card.dart';
+import '../widgets/segmented_pill_track.dart';
 import '../widgets/vaulta_toast.dart';
 import '../widgets/wheel_time_picker.dart';
 
@@ -33,6 +34,8 @@ class AddEditRecurringScreen extends ConsumerStatefulWidget {
 
 class _AddEditRecurringScreenState
     extends ConsumerState<AddEditRecurringScreen> {
+  static const _royalBlue = Color(0xFF2563EB);
+
   final _formKey = GlobalKey<FormState>();
   final _amountFocus = FocusNode();
   late final TextEditingController _nameCtrl;
@@ -45,7 +48,6 @@ class _AddEditRecurringScreenState
   TimeOfDay _reminderTime = const TimeOfDay(hour: 9, minute: 0);
   String? _accountId;
   String? _categoryId;
-  bool _showMoreOptions = false;
   bool _autoCreateEnabled = false;
   bool _saving = false;
 
@@ -61,6 +63,15 @@ class _AddEditRecurringScreenState
   ];
 
   static const _quickDays = [7, 14, 28, 30, 45, 90];
+
+  static const _cycleOptions = [
+    (RecurrenceFrequency.monthly, 'Monthly'),
+    (RecurrenceFrequency.customDays, 'Custom Days'),
+    (RecurrenceFrequency.weekly, 'Weekly'),
+    (RecurrenceFrequency.daily, 'Daily'),
+    (RecurrenceFrequency.quarterly, 'Quarterly'),
+    (RecurrenceFrequency.yearly, 'Yearly'),
+  ];
 
   @override
   void initState() {
@@ -124,15 +135,6 @@ class _AddEditRecurringScreenState
     _amountCtrl.dispose();
     _customDaysCtrl.dispose();
     super.dispose();
-  }
-
-  String _previewAmount() {
-    try {
-      final minor = Money.parseToMinor(_amountCtrl.text.trim());
-      return Money.format(minor);
-    } catch (_) {
-      return '₹0.00';
-    }
   }
 
   String _frequencyText() {
@@ -318,23 +320,9 @@ class _AddEditRecurringScreenState
             .firstOrNull ??
         accounts.firstOrNull;
 
-    final heroGradient = switch (_kind) {
-      ScheduleKind.expense => [
-          colors.heroGradientStart,
-          colors.heroGradientMid,
-          colors.expense,
-        ],
-      ScheduleKind.subscription => [
-          const Color(0xFF4F46E5),
-          const Color(0xFF7C3AED),
-          const Color(0xFF9333EA),
-        ],
-      ScheduleKind.income => [
-          const Color(0xFF059669),
-          const Color(0xFF10B981),
-          const Color(0xFF0D9488),
-        ],
-    };
+    final heroGradient = _kind == ScheduleKind.income
+        ? const [Color(0xFF059669), Color(0xFF10B981)]
+        : [colors.heroGradientMid, colors.heroGradientEnd];
 
     return VaultaBackdrop(
       child: Scaffold(
@@ -350,484 +338,616 @@ class _AddEditRecurringScreenState
               ),
           ],
         ),
-        body: Form(
-          key: _formKey,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 36),
-            children: [
-              // 1. Interactive Live-Preview Hero Header
-              GestureDetector(
-                onTap: () => _amountFocus.requestFocus(),
-                child: GlassCard(
-                  elevated: true,
-                  borderRadius: VaultaRadii.featureCard,
-                  padding: const EdgeInsets.all(22),
-                  gradientColors: heroGradient,
-                  child: Column(
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.2),
-                              borderRadius:
-                                  BorderRadius.circular(VaultaRadii.pill),
-                            ),
-                            child: Text(
+        body: SafeArea(
+          child: Form(
+            key: _formKey,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+              children: [
+                // 1. Sliding Segmented Schedule Type Selector
+                if (widget.existingSalary == null) ...[
+                  SegmentedPillTrack<ScheduleKind>(
+                    values: ScheduleKind.values,
+                    selected: _kind,
+                    labelOf: (k) {
+                      switch (k) {
+                        case ScheduleKind.expense:
+                          return 'Bill / Expense';
+                        case ScheduleKind.subscription:
+                          return 'Subscription';
+                        case ScheduleKind.income:
+                          return 'Income';
+                      }
+                    },
+                    onChanged: (k) {
+                      setState(() {
+                        _kind = k;
+                        if (k == ScheduleKind.subscription &&
+                            _frequency == RecurrenceFrequency.monthly) {
+                          _frequency = RecurrenceFrequency.customDays;
+                        }
+                      });
+                    },
+                  ),
+                  const SizedBox(height: 14),
+                ],
+
+                // 2. Interactive Hero Card with Direct Amount Input
+                GestureDetector(
+                  onTap: () => _amountFocus.requestFocus(),
+                  child: GlassCard(
+                    elevated: true,
+                    borderRadius: VaultaRadii.featureCard,
+                    padding: const EdgeInsets.fromLTRB(22, 18, 22, 20),
+                    gradientColors: heroGradient,
+                    child: Column(
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Text(
                               _kind == ScheduleKind.subscription
                                   ? 'SUBSCRIPTION'
                                   : (_kind == ScheduleKind.income
-                                      ? 'INCOME / SALARY'
-                                      : 'RECURRING EXPENSE'),
-                              style: const TextStyle(
-                                color: Colors.white,
+                                      ? 'EXPECTED INCOME'
+                                      : 'RECURRING BILL'),
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.78),
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
-                                letterSpacing: 0.5,
+                                letterSpacing: 0.9,
                               ),
                             ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 5,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.2),
-                              borderRadius:
-                                  BorderRadius.circular(VaultaRadii.pill),
-                            ),
-                            child: Text(
-                              _frequencyText(),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.18),
+                                borderRadius:
+                                    BorderRadius.circular(VaultaRadii.pill),
+                              ),
+                              child: Text(
+                                _frequencyText(),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 18),
-                      Text(
-                        _previewAmount(),
-                        style: Theme.of(context)
-                            .textTheme
-                            .headlineLarge
-                            ?.copyWith(
-                              color: Colors.white,
-                              fontSize: 36,
-                              fontWeight: FontWeight.w800,
-                            ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        _nameCtrl.text.trim().isEmpty
-                            ? 'Tap here to enter amount'
-                            : '${_nameCtrl.text.trim()} • Next ${DateFormat('dd MMM').format(_startDate)}',
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.86),
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 18),
-
-              // 2. Horizontal Pill Type Selector (Expense / Subscription / Income)
-              if (widget.existingSalary == null) ...[
-                Text(
-                  'Schedule Type',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 10),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _KindPill(
-                        label: 'Expense',
-                        icon: Icons.receipt_long_rounded,
-                        selected: _kind == ScheduleKind.expense,
-                        accent: colors.expense,
-                        onTap: () =>
-                            setState(() => _kind = ScheduleKind.expense),
-                      ),
-                      const SizedBox(width: 10),
-                      _KindPill(
-                        label: 'Subscription',
-                        icon: Icons.subscriptions_rounded,
-                        selected: _kind == ScheduleKind.subscription,
-                        accent: const Color(0xFF7C3AED),
-                        onTap: () {
-                          setState(() {
-                            _kind = ScheduleKind.subscription;
-                            if (_frequency == RecurrenceFrequency.monthly) {
-                              _frequency = RecurrenceFrequency.customDays;
-                            }
-                          });
-                        },
-                      ),
-                      const SizedBox(width: 10),
-                      _KindPill(
-                        label: 'Income',
-                        icon: Icons.payments_rounded,
-                        selected: _kind == ScheduleKind.income,
-                        accent: colors.income,
-                        onTap: () =>
-                            setState(() => _kind = ScheduleKind.income),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-              ],
-
-              // Quick Subscription Presets
-              if (_kind == ScheduleKind.subscription && !_isEdit) ...[
-                Text(
-                  'Quick Presets',
-                  style: Theme.of(context).textTheme.labelMedium,
-                ),
-                const SizedBox(height: 8),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (final p in _subscriptionPresets) ...[
-                        ActionChip(
-                          avatar: const Icon(Icons.bolt_rounded, size: 16),
-                          label: Text('${p.$1} (${p.$2}d)'),
-                          onPressed: () {
-                            setState(() {
-                              _nameCtrl.text = p.$1;
-                              _frequency = RecurrenceFrequency.customDays;
-                              _customDaysCtrl.text = '${p.$2}';
-                              _amountCtrl.text = '${p.$3}';
-                            });
-                          },
-                        ),
-                        const SizedBox(width: 8),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-              ],
-
-              // 3. Inset Grouped Inputs Card (Borderless filled inputs)
-              GlassCard(
-                level: GlassSurfaceLevel.standard,
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    TextFormField(
-                      controller: _nameCtrl,
-                      textCapitalization: TextCapitalization.words,
-                      decoration: InputDecoration(
-                        labelText: _kind == ScheduleKind.income
-                            ? 'Income / Salary Name'
-                            : (_kind == ScheduleKind.subscription
-                                ? 'Subscription Name'
-                                : 'Bill / Expense Name'),
-                        hintText: _kind == ScheduleKind.subscription
-                            ? 'e.g. Jio 28-Day Plan, Netflix'
-                            : 'e.g. House Rent, Salary',
-                        prefixIcon: const Icon(Icons.edit_note_rounded),
-                      ),
-                      validator: (v) =>
-                          (v == null || v.trim().isEmpty) ? 'Required' : null,
-                    ),
-                    const SizedBox(height: 12),
-                    TextFormField(
-                      controller: _amountCtrl,
-                      focusNode: _amountFocus,
-                      keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      decoration: const InputDecoration(
-                        labelText: 'Amount (INR)',
-                        prefixText: '₹ ',
-                        prefixIcon: Icon(Icons.currency_rupee_rounded),
-                      ),
-                      validator: (v) {
-                        try {
-                          final m = Money.parseToMinor(v ?? '');
-                          if (m <= 0) return 'Enter amount > 0';
-                          return null;
-                        } catch (_) {
-                          return 'Invalid amount';
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 14),
-                    Text(
-                      'Repeat Cycle',
-                      style: Theme.of(context).textTheme.labelMedium,
-                    ),
-                    const SizedBox(height: 8),
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          for (final f in const [
-                            RecurrenceFrequency.monthly,
-                            RecurrenceFrequency.customDays,
-                            RecurrenceFrequency.weekly,
-                            RecurrenceFrequency.daily,
-                            RecurrenceFrequency.yearly,
-                            RecurrenceFrequency.quarterly,
-                          ]) ...[
-                            ChoiceChip(
-                              label: Text(
-                                f == RecurrenceFrequency.customDays
-                                    ? 'Custom Days'
-                                    : f.name[0].toUpperCase() +
-                                        f.name.substring(1),
-                              ),
-                              selected: _frequency == f,
-                              onSelected: (_) => setState(() => _frequency = f),
-                            ),
-                            const SizedBox(width: 8),
                           ],
-                        ],
-                      ),
-                    ),
-                    if (_frequency == RecurrenceFrequency.customDays) ...[
-                      const SizedBox(height: 12),
-                      TextFormField(
-                        controller: _customDaysCtrl,
-                        keyboardType: TextInputType.number,
-                        decoration: const InputDecoration(
-                          labelText: 'Repeat Every (Days)',
-                          hintText: 'e.g. 28',
-                          suffixText: 'days',
-                          prefixIcon: Icon(Icons.repeat_rounded),
                         ),
-                        validator: (v) {
-                          final n = int.tryParse((v ?? '').trim());
-                          if (n == null || n < 1 || n > 3650) {
-                            return 'Enter 1–3650 days';
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        children: [
-                          for (final d in _quickDays)
-                            ActionChip(
-                              label: Text('${d}d'),
-                              onPressed: () =>
-                                  setState(() => _customDaysCtrl.text = '$d'),
+                        const SizedBox(height: 12),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.baseline,
+                          textBaseline: TextBaseline.alphabetic,
+                          children: [
+                            Text(
+                              '₹ ',
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.92),
+                                fontSize: 30,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
-                        ],
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // 4. Date & Category Inset Grouped Rows
-              GlassCard(
-                level: GlassSurfaceLevel.standard,
-                padding: EdgeInsets.zero,
-                child: Column(
-                  children: [
-                    ListTile(
-                      leading: Icon(
-                        Icons.calendar_today_rounded,
-                        color: colors.primaryAccent,
-                      ),
-                      title: const Text('Start / Next Due Date'),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            DateFormat('dd MMM yyyy').format(_startDate),
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              color: colors.primaryAccent,
-                            ),
-                          ),
-                          const SizedBox(width: 4),
-                          const Icon(Icons.chevron_right_rounded),
-                        ],
-                      ),
-                      onTap: () async {
-                        final picked = await showDatePicker(
-                          context: context,
-                          initialDate: _startDate,
-                          firstDate: DateTime(2020),
-                          lastDate: DateTime(2100),
-                        );
-                        if (picked != null) setState(() => _startDate = picked);
-                      },
-                    ),
-                    const Divider(height: 1, indent: 16, endIndent: 16),
-                    ListTile(
-                      leading: Icon(
-                        selectedCat != null
-                            ? categoryIconFor(selectedCat.icon)
-                            : Icons.category_outlined,
-                        color: selectedCat != null
-                            ? Color(selectedCat.color)
-                            : colors.primaryAccent,
-                      ),
-                      title: const Text('Category'),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            selectedCat?.name ?? 'Select',
-                            style: Theme.of(context).textTheme.bodyMedium,
-                          ),
-                          const SizedBox(width: 4),
-                          const Icon(Icons.chevron_right_rounded),
-                        ],
-                      ),
-                      onTap: filteredCats.isEmpty
-                          ? null
-                          : () => _pickCategory(filteredCats),
-                    ),
-                    if (_kind != ScheduleKind.income) ...[
-                      const Divider(height: 1, indent: 16, endIndent: 16),
-                      SwitchListTile(
-                        secondary: Icon(
-                          Icons.bolt_rounded,
-                          color: _autoCreateEnabled
-                              ? colors.primaryAccent
-                              : colors.textSecondary,
-                        ),
-                        title: const Text('Auto-Debit on Due Date'),
-                        subtitle: const Text(
-                          'Automatically record transaction when due (ideal for Netflix, mobile plans)',
-                        ),
-                        value: _autoCreateEnabled,
-                        onChanged: (v) =>
-                            setState(() => _autoCreateEnabled = v),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-
-              // 5. Progressive Disclosure ("More Options & Reminders")
-              GlassCard(
-                level: GlassSurfaceLevel.standard,
-                padding: EdgeInsets.zero,
-                child: Column(
-                  children: [
-                    ListTile(
-                      leading: Icon(
-                        Icons.tune_rounded,
-                        color: colors.textSecondary,
-                      ),
-                      title: const Text('More Options & Reminder Time'),
-                      subtitle: Text(
-                        '${selectedAccount?.name ?? 'Default Wallet'} • Remind at ${_reminderTime.format(context)}',
-                        style: Theme.of(context).textTheme.labelMedium,
-                      ),
-                      trailing: Icon(
-                        _showMoreOptions
-                            ? Icons.expand_less_rounded
-                            : Icons.expand_more_rounded,
-                      ),
-                      onTap: () => setState(
-                        () => _showMoreOptions = !_showMoreOptions,
-                      ),
-                    ),
-                    AnimatedSize(
-                      duration: const Duration(milliseconds: 220),
-                      curve: Curves.easeOutCubic,
-                      child: _showMoreOptions
-                          ? Padding(
-                              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                              child: Column(
-                                children: [
-                                  const Divider(height: 1),
-                                  const SizedBox(height: 12),
-                                  if (accounts.isNotEmpty)
-                                    DropdownButtonFormField<String>(
-                                      initialValue: selectedAccount?.id,
-                                      decoration: const InputDecoration(
-                                        labelText: 'Account / Wallet',
-                                        prefixIcon: Icon(
-                                          Icons.account_balance_wallet_outlined,
-                                        ),
-                                      ),
-                                      items: [
-                                        for (final a in accounts)
-                                          DropdownMenuItem(
-                                            value: a.id,
-                                            child: Text(a.name),
-                                          ),
-                                      ],
-                                      onChanged: (v) =>
-                                          setState(() => _accountId = v),
+                            IntrinsicWidth(
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(minWidth: 44),
+                                child: TextFormField(
+                                  controller: _amountCtrl,
+                                  focusNode: _amountFocus,
+                                  textAlign: TextAlign.center,
+                                  cursorColor: Colors.white,
+                                  keyboardType:
+                                      const TextInputType.numberWithOptions(
+                                    decimal: true,
+                                  ),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 38,
+                                    fontWeight: FontWeight.w800,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                  decoration: InputDecoration(
+                                    hintText: '0',
+                                    hintStyle: TextStyle(
+                                      color:
+                                          Colors.white.withValues(alpha: 0.48),
+                                      fontSize: 38,
+                                      fontWeight: FontWeight.w800,
                                     ),
-                                  const SizedBox(height: 10),
-                                  ListTile(
+                                    filled: false,
+                                    isDense: true,
                                     contentPadding: EdgeInsets.zero,
-                                    leading: const Icon(
-                                      Icons.notifications_active_outlined,
+                                    border: InputBorder.none,
+                                    enabledBorder: InputBorder.none,
+                                    focusedBorder: InputBorder.none,
+                                    errorBorder: InputBorder.none,
+                                    focusedErrorBorder: InputBorder.none,
+                                    errorStyle: const TextStyle(
+                                      color: Color(0xFFFFE4E6),
+                                      fontWeight: FontWeight.w600,
                                     ),
-                                    title: const Text('Background Reminder Time'),
-                                    trailing: FilledButton.tonal(
-                                      onPressed: () async {
-                                        final picked = await showWheelTimePicker(
-                                          context: context,
-                                          initialTime: _reminderTime,
-                                          title: 'Reminder Time',
-                                        );
-                                        if (picked != null) {
-                                          setState(
-                                            () => _reminderTime = picked,
-                                          );
-                                        }
-                                      },
-                                      child: Text(_reminderTime.format(context)),
+                                  ),
+                                  validator: (v) {
+                                    try {
+                                      final m = Money.parseToMinor(v ?? '');
+                                      if (m <= 0) return 'Enter > 0';
+                                      return null;
+                                    } catch (_) {
+                                      return 'Invalid';
+                                    }
+                                  },
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          _nameCtrl.text.trim().isEmpty
+                              ? 'Tap ₹ 0 above to enter amount'
+                              : '${_nameCtrl.text.trim()} • Due ${DateFormat('dd MMM yyyy').format(_startDate)}',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.85),
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+
+                // Quick Subscription Presets
+                if (_kind == ScheduleKind.subscription && !_isEdit) ...[
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        for (final p in _subscriptionPresets) ...[
+                          GestureDetector(
+                            onTap: () {
+                              setState(() {
+                                _nameCtrl.text = p.$1;
+                                _frequency = RecurrenceFrequency.customDays;
+                                _customDaysCtrl.text = '${p.$2}';
+                                _amountCtrl.text = '${p.$3}';
+                              });
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: colors.surface,
+                                borderRadius:
+                                    BorderRadius.circular(VaultaRadii.pill),
+                                border: Border.all(color: colors.glassBorder),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.bolt_rounded,
+                                    size: 15,
+                                    color: _royalBlue,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '${p.$1} (${p.$2}d)',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: colors.textPrimary,
                                     ),
                                   ),
                                 ],
                               ),
-                            )
-                          : const SizedBox.shrink(),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                      ],
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 22),
+                  ),
+                  const SizedBox(height: 14),
+                ],
 
-              FilledButton(
-                style: FilledButton.styleFrom(
-                  backgroundColor: colors.primaryAccent,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                // 3. Name & Repeat Cycle Card
+                GlassCard(
+                  level: GlassSurfaceLevel.standard,
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        _kind == ScheduleKind.income
+                            ? 'Income / Salary Name'
+                            : (_kind == ScheduleKind.subscription
+                                ? 'Subscription Name'
+                                : 'Bill / Expense Name'),
+                        style:
+                            Theme.of(context).textTheme.labelMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                      ),
+                      const SizedBox(height: 6),
+                      TextFormField(
+                        controller: _nameCtrl,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: InputDecoration(
+                          hintText: _kind == ScheduleKind.subscription
+                              ? 'e.g. Jio 28-Day Plan, Netflix'
+                              : (_kind == ScheduleKind.income
+                                  ? 'e.g. Monthly Salary, Freelance'
+                                  : 'e.g. House Rent, Electricity Bill'),
+                          prefixIcon: const Icon(Icons.edit_note_rounded),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(18),
+                            borderSide: BorderSide.none,
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(18),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                        validator: (v) =>
+                            (v == null || v.trim().isEmpty) ? 'Required' : null,
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Repeat Cycle',
+                        style:
+                            Theme.of(context).textTheme.labelMedium?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                      ),
+                      const SizedBox(height: 8),
+                      GridView.count(
+                        crossAxisCount: 3,
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        mainAxisSpacing: 8,
+                        crossAxisSpacing: 8,
+                        childAspectRatio: 2.65,
+                        children: [
+                          for (final opt in _cycleOptions)
+                            GestureDetector(
+                              onTap: () => setState(() => _frequency = opt.$1),
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 180),
+                                alignment: Alignment.center,
+                                padding:
+                                    const EdgeInsets.symmetric(horizontal: 6),
+                                decoration: BoxDecoration(
+                                  color: _frequency == opt.$1
+                                      ? _royalBlue.withValues(alpha: 0.14)
+                                      : colors.surface,
+                                  borderRadius:
+                                      BorderRadius.circular(VaultaRadii.pill),
+                                  border: Border.all(
+                                    color: _frequency == opt.$1
+                                        ? _royalBlue
+                                        : colors.glassBorder,
+                                    width: _frequency == opt.$1 ? 1.5 : 1.0,
+                                  ),
+                                ),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    opt.$2,
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: _frequency == opt.$1
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: _frequency == opt.$1
+                                          ? _royalBlue
+                                          : colors.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      if (_frequency == RecurrenceFrequency.customDays) ...[
+                        const SizedBox(height: 12),
+                        TextFormField(
+                          controller: _customDaysCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Repeat Every (Days)',
+                            hintText: 'e.g. 28',
+                            suffixText: 'days',
+                            prefixIcon: Icon(Icons.repeat_rounded),
+                          ),
+                          validator: (v) {
+                            final n = int.tryParse((v ?? '').trim());
+                            if (n == null || n < 1 || n > 3650) {
+                              return 'Enter 1–3650 days';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 6,
+                          children: [
+                            for (final d in _quickDays)
+                              GestureDetector(
+                                onTap: () => setState(
+                                  () => _customDaysCtrl.text = '$d',
+                                ),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 11,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: _customDaysCtrl.text.trim() == '$d'
+                                        ? _royalBlue.withValues(alpha: 0.14)
+                                        : colors.surface,
+                                    borderRadius:
+                                        BorderRadius.circular(VaultaRadii.pill),
+                                    border: Border.all(
+                                      color: _customDaysCtrl.text.trim() == '$d'
+                                          ? _royalBlue
+                                          : colors.glassBorder,
+                                    ),
+                                  ),
+                                  child: Text(
+                                    '${d}d',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: _customDaysCtrl.text.trim() == '$d'
+                                          ? _royalBlue
+                                          : colors.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ],
                   ),
                 ),
-                onPressed:
-                    _saving ? null : () => _save(accounts, allCategories),
-                child: Text(
-                  _saving
-                      ? 'Saving...'
-                      : (_isEdit ? 'Update Schedule' : 'Save Schedule'),
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
+                const SizedBox(height: 14),
+
+                // 4. Primary Schedule Details (Date, Wallet, Category)
+                GlassCard(
+                  level: GlassSurfaceLevel.standard,
+                  padding: EdgeInsets.zero,
+                  child: Column(
+                    children: [
+                      ListTile(
+                        leading: const Icon(
+                          Icons.calendar_today_rounded,
+                          color: _royalBlue,
+                        ),
+                        title: const Text('Start / Next Due Date'),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              DateFormat('dd MMM yyyy').format(_startDate),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: _royalBlue,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            const Icon(Icons.chevron_right_rounded),
+                          ],
+                        ),
+                        onTap: () async {
+                          final picked = await showDatePicker(
+                            context: context,
+                            initialDate: _startDate,
+                            firstDate: DateTime(2020),
+                            lastDate: DateTime(2100),
+                          );
+                          if (picked != null) {
+                            setState(() => _startDate = picked);
+                          }
+                        },
+                      ),
+                      const Divider(height: 1, indent: 16, endIndent: 16),
+                      ListTile(
+                        leading: const Icon(
+                          Icons.account_balance_wallet_outlined,
+                          color: _royalBlue,
+                        ),
+                        title: const Text('Wallet / Account'),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              selectedAccount?.name ?? 'Select',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodyMedium
+                                  ?.copyWith(fontWeight: FontWeight.w600),
+                            ),
+                            const SizedBox(width: 4),
+                            const Icon(Icons.chevron_right_rounded),
+                          ],
+                        ),
+                        onTap: accounts.isEmpty
+                            ? null
+                            : () => _pickAccount(accounts, selectedAccount?.id),
+                      ),
+                      const Divider(height: 1, indent: 16, endIndent: 16),
+                      ListTile(
+                        leading: Icon(
+                          selectedCat != null
+                              ? categoryIconFor(selectedCat.icon)
+                              : Icons.category_outlined,
+                          color: selectedCat != null
+                              ? Color(selectedCat.color)
+                              : _royalBlue,
+                        ),
+                        title: const Text('Category'),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              selectedCat?.name ?? 'Select',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodyMedium
+                                  ?.copyWith(fontWeight: FontWeight.w600),
+                            ),
+                            const SizedBox(width: 4),
+                            const Icon(Icons.chevron_right_rounded),
+                          ],
+                        ),
+                        onTap: filteredCats.isEmpty
+                            ? null
+                            : () => _pickCategory(filteredCats),
+                      ),
+                    ],
                   ),
+                ),
+                const SizedBox(height: 14),
+
+                // 5. Automation & Reminder Card
+                GlassCard(
+                  level: GlassSurfaceLevel.standard,
+                  padding: EdgeInsets.zero,
+                  child: Column(
+                    children: [
+                      if (_kind != ScheduleKind.income) ...[
+                        SwitchListTile.adaptive(
+                          secondary: Icon(
+                            Icons.bolt_rounded,
+                            color: _autoCreateEnabled
+                                ? _royalBlue
+                                : colors.textSecondary,
+                          ),
+                          title: const Text('Auto-Debit on Due Date'),
+                          subtitle: const Text(
+                            'Automatically record entry when due',
+                          ),
+                          value: _autoCreateEnabled,
+                          onChanged: (v) =>
+                              setState(() => _autoCreateEnabled = v),
+                        ),
+                        const Divider(height: 1, indent: 16, endIndent: 16),
+                      ],
+                      ListTile(
+                        leading: const Icon(
+                          Icons.notifications_active_outlined,
+                          color: _royalBlue,
+                        ),
+                        title: const Text('Reminder Time'),
+                        trailing: Text(
+                          _reminderTime.format(context),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: _royalBlue,
+                          ),
+                        ),
+                        onTap: () async {
+                          final picked = await showWheelTimePicker(
+                            context: context,
+                            initialTime: _reminderTime,
+                            title: 'Reminder Time',
+                          );
+                          if (picked != null) {
+                            setState(() => _reminderTime = picked);
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 22),
+
+                // 6. Save Schedule Button
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: _royalBlue,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 16),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                    ),
+                  ),
+                  onPressed:
+                      _saving ? null : () => _save(accounts, allCategories),
+                  child: Text(
+                    _saving
+                        ? 'Saving...'
+                        : (_isEdit ? 'Update Schedule' : 'Save Schedule'),
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickAccount(List<Account> accounts, String? activeId) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 16),
+        child: GlassCard(
+          elevated: true,
+          borderRadius: VaultaRadii.sheet,
+          padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Select Wallet', style: Theme.of(ctx).textTheme.titleLarge),
+              const SizedBox(height: 10),
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(ctx).height * 0.45,
+                ),
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final a in accounts)
+                      ListTile(
+                        leading: const Icon(
+                          Icons.account_balance_wallet_outlined,
+                          color: _royalBlue,
+                        ),
+                        title: Text(a.name),
+                        trailing: a.id == activeId
+                            ? const Icon(
+                                Icons.check_circle_rounded,
+                                color: _royalBlue,
+                              )
+                            : null,
+                        onTap: () {
+                          setState(() => _accountId = a.id);
+                          Navigator.pop(ctx);
+                        },
+                      ),
+                  ],
                 ),
               ),
             ],
@@ -870,6 +990,12 @@ class _AddEditRecurringScreenState
                           ),
                         ),
                         title: Text(c.name),
+                        trailing: c.id == _categoryId
+                            ? const Icon(
+                                Icons.check_circle_rounded,
+                                color: _royalBlue,
+                              )
+                            : null,
                         onTap: () {
                           setState(() => _categoryId = c.id);
                           Navigator.pop(ctx);
@@ -880,61 +1006,6 @@ class _AddEditRecurringScreenState
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _KindPill extends StatelessWidget {
-  const _KindPill({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.accent,
-    required this.onTap,
-  });
-
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final Color accent;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.vaultaColors;
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          color: selected ? accent.withValues(alpha: 0.16) : colors.surface,
-          borderRadius: BorderRadius.circular(VaultaRadii.pill),
-          border: Border.all(
-            color: selected ? accent : Colors.transparent,
-            width: 1.5,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              size: 18,
-              color: selected ? accent : colors.textSecondary,
-            ),
-            const SizedBox(width: 8),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: selected ? accent : colors.textPrimary,
-              ),
-            ),
-          ],
         ),
       ),
     );

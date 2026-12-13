@@ -11,6 +11,7 @@ enum BudgetType {
 /// Optional scoping & advanced budgeting metadata persisted in `recurrenceRule`.
 class BudgetScopeConfig {
   const BudgetScopeConfig({
+    this.categoryIds = const [],
     this.accountIds = const [],
     this.merchantQuery,
     this.tagIds = const [],
@@ -20,6 +21,7 @@ class BudgetScopeConfig {
     this.zeroBasedBucket,
   });
 
+  final List<String> categoryIds;
   final List<String> accountIds;
   final String? merchantQuery;
   final List<String> tagIds;
@@ -35,6 +37,7 @@ class BudgetScopeConfig {
       .toList();
 
   bool get hasAdvancedFilters =>
+      categoryIds.isNotEmpty ||
       accountIds.isNotEmpty ||
       merchantKeywords.isNotEmpty ||
       tagIds.isNotEmpty ||
@@ -42,6 +45,7 @@ class BudgetScopeConfig {
       zeroBasedBucket != null;
 
   String encode() => jsonEncode({
+        'categoryIds': categoryIds,
         'accountIds': accountIds,
         'merchantQuery': merchantQuery,
         'tagIds': tagIds,
@@ -59,6 +63,9 @@ class BudgetScopeConfig {
       final decoded = jsonDecode(raw);
       if (decoded is Map<String, dynamic>) {
         return BudgetScopeConfig(
+          categoryIds: (decoded['categoryIds'] as List<dynamic>? ?? const [])
+              .map((e) => e.toString())
+              .toList(),
           accountIds: (decoded['accountIds'] as List<dynamic>? ?? const [])
               .map((e) => e.toString())
               .toList(),
@@ -113,4 +120,13 @@ class BudgetEntity {
   final DateTime updatedAt;
 
   BudgetScopeConfig get scopeConfig => BudgetScopeConfig.decode(recurrenceRule);
+
+  /// All category IDs this budget is scoped to (empty = all expense categories).
+  List<String> get effectiveCategoryIds {
+    final ids = <String>{
+      if (categoryId != null && categoryId!.trim().isNotEmpty) categoryId!,
+      ...scopeConfig.categoryIds.where((id) => id.trim().isNotEmpty),
+    };
+    return ids.toList();
+  }
 }

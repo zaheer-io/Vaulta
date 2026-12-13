@@ -9,6 +9,7 @@ import '../../domain/entities/category.dart';
 import '../../domain/entities/saved_location.dart';
 import '../../domain/entities/tag.dart';
 import '../widgets/glass_card.dart';
+import '../widgets/segmented_pill_track.dart';
 import '../widgets/vaulta_toast.dart';
 import '../widgets/wheel_time_picker.dart';
 
@@ -101,57 +102,90 @@ class _ManageCategoriesTagsScreenState
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
-                child: GlassCard(
-                  padding: const EdgeInsets.all(5),
-                  borderRadius: VaultaRadii.pill,
-                  child: Row(
-                    children: [
-                      _TabChip(
-                        label: 'Categories (${categories.length})',
-                        selected: _tabIndex == 0,
-                        accent: colors.primaryAccent,
-                        onTap: () => setState(() => _tabIndex = 0),
-                      ),
-                      _TabChip(
-                        label: 'Labels (${tags.length})',
-                        selected: _tabIndex == 1,
-                        accent: colors.primaryAccent,
-                        onTap: () => setState(() => _tabIndex = 1),
-                      ),
-                      _TabChip(
-                        label: 'Locations (${locations.length})',
-                        selected: _tabIndex == 2,
-                        accent: colors.primaryAccent,
-                        onTap: () => setState(() => _tabIndex = 2),
-                      ),
-                    ],
-                  ),
+                child: SegmentedPillTrack<int>(
+                  values: const [0, 1, 2],
+                  selected: _tabIndex,
+                  labelOf: (i) {
+                    switch (i) {
+                      case 0:
+                        return 'Categories (${categories.length})';
+                      case 1:
+                        return 'Labels (${tags.length})';
+                      default:
+                        return 'Locations (${locations.length})';
+                    }
+                  },
+                  onChanged: (i) => setState(() => _tabIndex = i),
                 ),
               ),
               if (_tabIndex == 0)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
                   child: Row(
                     children: [
-                      ChoiceChip(
-                        label: const Text('All'),
-                        selected: _catFilter == 'all',
-                        onSelected: (_) => setState(() => _catFilter = 'all'),
-                      ),
-                      const SizedBox(width: 8),
-                      ChoiceChip(
-                        label: const Text('Expense'),
-                        selected: _catFilter == 'expense',
-                        onSelected: (_) =>
-                            setState(() => _catFilter = 'expense'),
-                      ),
-                      const SizedBox(width: 8),
-                      ChoiceChip(
-                        label: const Text('Income'),
-                        selected: _catFilter == 'income',
-                        onSelected: (_) =>
-                            setState(() => _catFilter = 'income'),
-                      ),
+                      for (var i = 0; i < 3; i++) ...[
+                        if (i > 0) const SizedBox(width: 8),
+                        Expanded(
+                          child: Builder(
+                            builder: (context) {
+                              final expCount = categories
+                                  .where((c) => c.type == 'expense')
+                                  .length;
+                              final incCount = categories
+                                  .where((c) => c.type == 'income')
+                                  .length;
+                              final options = [
+                                ('all', 'All (${categories.length})'),
+                                ('expense', 'Expense ($expCount)'),
+                                ('income', 'Income ($incCount)'),
+                              ];
+                              final (val, label) = options[i];
+                              final selected = _catFilter == val;
+                              const royalBlue = Color(0xFF2563EB);
+                              return GestureDetector(
+                                onTap: () => setState(() => _catFilter = val),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 180),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 9,
+                                    horizontal: 6,
+                                  ),
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: selected
+                                        ? royalBlue.withValues(alpha: 0.14)
+                                        : colors.surface,
+                                    borderRadius: BorderRadius.circular(
+                                      VaultaRadii.pill,
+                                    ),
+                                    border: Border.all(
+                                      color: selected
+                                          ? royalBlue
+                                          : colors.glassBorder,
+                                      width: selected ? 1.4 : 1.0,
+                                    ),
+                                  ),
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      label,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: selected
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                        color: selected
+                                            ? royalBlue
+                                            : colors.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
@@ -605,51 +639,6 @@ class _ManageCategoriesTagsScreenState
   }
 }
 
-class _TabChip extends StatelessWidget {
-  const _TabChip({
-    required this.label,
-    required this.selected,
-    required this.accent,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final Color accent;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.vaultaColors;
-    return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-          decoration: BoxDecoration(
-            color: selected ? accent : Colors.transparent,
-            borderRadius: BorderRadius.circular(VaultaRadii.pill),
-          ),
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(
-              label,
-              maxLines: 1,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                color: selected ? Colors.white : colors.textSecondary,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _CategoryEditorDialog extends ConsumerStatefulWidget {
   const _CategoryEditorDialog({this.existing});
 
@@ -751,28 +740,44 @@ class _CategoryEditorDialogState extends ConsumerState<_CategoryEditorDialog> {
                     ),
                   ),
                 ),
-                Text(
-                  isEdit ? 'Edit Category' : 'New Category',
-                  style: Theme.of(context).textTheme.titleLarge,
+                Row(
+                  children: [
+                    CircleAvatar(
+                      radius: 20,
+                      backgroundColor: activeColor.withValues(alpha: 0.16),
+                      child: Icon(
+                        categoryIconFor(_icon),
+                        color: activeColor,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            isEdit ? 'Edit Category' : 'New Category',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          Text(
+                            _type == 'income' ? 'Income Category' : 'Expense Category',
+                            style: Theme.of(context).textTheme.labelMedium,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 14),
                 if (!isEdit) ...[
-                  Row(
-                    children: [
-                      ChoiceChip(
-                        label: const Text('Expense'),
-                        selected: _type == 'expense',
-                        onSelected: (_) => setState(() => _type = 'expense'),
-                      ),
-                      const SizedBox(width: 8),
-                      ChoiceChip(
-                        label: const Text('Income'),
-                        selected: _type == 'income',
-                        onSelected: (_) => setState(() => _type = 'income'),
-                      ),
-                    ],
+                  SegmentedPillTrack<String>(
+                    values: const ['expense', 'income'],
+                    selected: _type,
+                    labelOf: (v) => v == 'income' ? 'Income' : 'Expense',
+                    onChanged: (v) => setState(() => _type = v),
                   ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
                 ],
                 TextField(
                   controller: _nameCtrl,
@@ -864,6 +869,13 @@ class _CategoryEditorDialogState extends ConsumerState<_CategoryEditorDialog> {
                   children: [
                     Expanded(
                       child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(
+                            borderRadius:
+                                BorderRadius.circular(VaultaRadii.pill),
+                          ),
+                        ),
                         onPressed:
                             _saving ? null : () => Navigator.pop(context),
                         child: const Text('Cancel'),
@@ -872,6 +884,15 @@ class _CategoryEditorDialogState extends ConsumerState<_CategoryEditorDialog> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF2563EB),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(
+                            borderRadius:
+                                BorderRadius.circular(VaultaRadii.pill),
+                          ),
+                        ),
                         onPressed: _saving ? null : _save,
                         child: Text(isEdit ? 'Save' : 'Create'),
                       ),
@@ -975,11 +996,58 @@ class _TagEditorDialogState extends ConsumerState<_TagEditorDialog> {
                   ),
                 ),
               ),
-              Text(
-                isEdit ? 'Edit Label' : 'New Label',
-                style: Theme.of(context).textTheme.titleLarge,
+              Row(
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: Color(_color).withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: Color(_color).withValues(alpha: 0.35),
+                      ),
+                    ),
+                    child: Icon(
+                      Icons.tag_rounded,
+                      color: Color(_color),
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          isEdit ? 'Edit Label' : 'New Label',
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 2),
+                        ValueListenableBuilder<TextEditingValue>(
+                          valueListenable: _nameCtrl,
+                          builder: (context, value, _) {
+                            final label = value.text.trim().isEmpty
+                                ? 'label'
+                                : value.text.trim();
+                            return Text(
+                              '#$label',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: Color(_color),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
               TextField(
                 controller: _nameCtrl,
                 autofocus: true,
@@ -1184,11 +1252,58 @@ class _LocationEditorDialogState extends ConsumerState<_LocationEditorDialog> {
                     ),
                   ),
                 ),
-                Text(
-                  isEdit ? 'Edit Location' : 'New Location',
-                  style: Theme.of(context).textTheme.titleLarge,
+                Row(
+                  children: [
+                    Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: Color(_color).withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: Color(_color).withValues(alpha: 0.35),
+                        ),
+                      ),
+                      child: Icon(
+                        Icons.location_on_rounded,
+                        color: Color(_color),
+                        size: 22,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            isEdit ? 'Edit Location' : 'New Location',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                          const SizedBox(height: 2),
+                          ValueListenableBuilder<TextEditingValue>(
+                            valueListenable: _nameCtrl,
+                            builder: (context, value, _) {
+                              final place = value.text.trim().isEmpty
+                                  ? 'Saved place'
+                                  : value.text.trim();
+                              return Text(
+                                place,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: Color(_color),
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 16),
                 TextField(
                   controller: _nameCtrl,
                   autofocus: true,
@@ -1271,21 +1386,69 @@ class _LocationEditorDialogState extends ConsumerState<_LocationEditorDialog> {
                   Row(
                     children: [
                       Expanded(
-                        child: FilledButton.tonalIcon(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: colors.textPrimary,
+                            backgroundColor: const Color(0xFF2563EB)
+                                .withValues(alpha: 0.08),
+                            side: BorderSide(
+                              color: const Color(0xFF2563EB)
+                                  .withValues(alpha: 0.35),
+                            ),
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                            shape: RoundedRectangleBorder(
+                              borderRadius:
+                                  BorderRadius.circular(VaultaRadii.pill),
+                            ),
+                          ),
                           onPressed: () => _pickTime(isStart: true),
-                          icon: const Icon(Icons.schedule_rounded, size: 16),
-                          label: Text(_startTime.format(context)),
+                          icon: const Icon(
+                            Icons.schedule_rounded,
+                            size: 16,
+                            color: Color(0xFF2563EB),
+                          ),
+                          label: Text(
+                            _startTime.format(context),
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
                         ),
                       ),
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 8),
-                        child: Text('to'),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: Text(
+                          'to',
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
                       ),
                       Expanded(
-                        child: FilledButton.tonalIcon(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: colors.textPrimary,
+                            backgroundColor: const Color(0xFF2563EB)
+                                .withValues(alpha: 0.08),
+                            side: BorderSide(
+                              color: const Color(0xFF2563EB)
+                                  .withValues(alpha: 0.35),
+                            ),
+                            padding: const EdgeInsets.symmetric(vertical: 11),
+                            shape: RoundedRectangleBorder(
+                              borderRadius:
+                                  BorderRadius.circular(VaultaRadii.pill),
+                            ),
+                          ),
                           onPressed: () => _pickTime(isStart: false),
-                          icon: const Icon(Icons.schedule_rounded, size: 16),
-                          label: Text(_endTime.format(context)),
+                          icon: const Icon(
+                            Icons.schedule_rounded,
+                            size: 16,
+                            color: Color(0xFF2563EB),
+                          ),
+                          label: Text(
+                            _endTime.format(context),
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
                         ),
                       ),
                     ],
@@ -1314,6 +1477,13 @@ class _LocationEditorDialogState extends ConsumerState<_LocationEditorDialog> {
                   children: [
                     Expanded(
                       child: OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(
+                            borderRadius:
+                                BorderRadius.circular(VaultaRadii.pill),
+                          ),
+                        ),
                         onPressed:
                             _saving ? null : () => Navigator.pop(context),
                         child: const Text('Cancel'),
@@ -1322,6 +1492,15 @@ class _LocationEditorDialogState extends ConsumerState<_LocationEditorDialog> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF2563EB),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(
+                            borderRadius:
+                                BorderRadius.circular(VaultaRadii.pill),
+                          ),
+                        ),
                         onPressed: _saving ? null : _save,
                         child: Text(isEdit ? 'Save' : 'Create'),
                       ),

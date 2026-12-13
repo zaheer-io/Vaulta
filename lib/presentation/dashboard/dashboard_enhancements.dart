@@ -3,14 +3,15 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/providers/app_providers.dart';
+import '../../core/router/vaulta_page_route.dart';
 import '../../core/theme/vaulta_theme.dart';
 import '../../core/theme/vaulta_tokens.dart';
 import '../../core/utils/money.dart';
 import '../../domain/entities/savings_goal.dart';
 import '../../domain/entities/split_iou.dart';
 import '../../domain/entities/transaction_record.dart';
+import '../splits/split_management_screen.dart';
 import '../widgets/glass_card.dart';
-import '../widgets/vaulta_toast.dart';
 
 /// Minimal 30-day net-worth trend sparkline rendered inside the Total Balance card.
 class NetWorthSparkline extends StatelessWidget {
@@ -168,7 +169,11 @@ class OwedToMeCard extends ConsumerWidget {
       child: GlassCard(
         level: GlassSurfaceLevel.standard,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        onTap: () => _showSettleSheet(context, ref, pending),
+        onTap: () => Navigator.of(context).push(
+          VaultaPageRoute(
+            builder: (_) => const SplitManagementScreen(),
+          ),
+        ),
         child: Row(
           children: [
             Container(
@@ -221,7 +226,7 @@ class OwedToMeCard extends ConsumerWidget {
                   ),
                 ),
                 Text(
-                  'Tap to settle',
+                  'Manage & settle',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
@@ -231,61 +236,6 @@ class OwedToMeCard extends ConsumerWidget {
               ],
             ),
           ],
-        ),
-      ),
-    );
-  }
-
-  void _showSettleSheet(
-    BuildContext context,
-    WidgetRef ref,
-    List<SplitIou> pending,
-  ) {
-    final repo = ref.read(goalsAndSplitsRepositoryProvider);
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                'Split Expenses (Owed to Me)',
-                style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
-              ),
-              const SizedBox(height: 10),
-              for (final iou in pending)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    iou.title,
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: Text(
-                    iou.counterparty?.trim().isNotEmpty == true
-                        ? 'From ${iou.counterparty} • Split of ${Money.format(iou.totalMinor, trimTrailingZeroDecimals: true)}'
-                        : 'Split of ${Money.format(iou.totalMinor, trimTrailingZeroDecimals: true)}',
-                  ),
-                  trailing: FilledButton(
-                    onPressed: () async {
-                      await repo.setSplitSettled(iou.id, true);
-                      if (ctx.mounted) Navigator.pop(ctx);
-                      if (context.mounted) {
-                        VaultaToast.success(context, 'Marked as settled');
-                      }
-                    },
-                    child: Text(
-                      'Settle ${Money.format(iou.owedMinor, trimTrailingZeroDecimals: true)}',
-                    ),
-                  ),
-                ),
-            ],
-          ),
         ),
       ),
     );

@@ -58,3 +58,11 @@ flutter {
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
+
+// Keep full MaterialIcons-Regular.otf across releases and Shorebird patches
+// so icon changes in Dart patches never cause asset-drift warnings.
+afterEvaluate {
+    tasks.withType<com.flutter.gradle.tasks.BaseFlutterTask>().configureEach {
+        treeShakeIcons = false
+    }
+}

@@ -13,10 +13,12 @@ import '../../core/utils/date_utils.dart';
 import '../../core/utils/money.dart';
 import '../../domain/entities/account.dart';
 import '../../domain/entities/category.dart';
+import '../../domain/entities/split_iou.dart';
 import '../../domain/entities/tag.dart';
 import '../../domain/entities/transaction_record.dart';
 import '../../domain/usecases/history_filter.dart';
 import '../recurring/recurring_screen.dart';
+import '../splits/split_management_screen.dart';
 import '../transactions/transaction_detail_screen.dart';
 import '../widgets/glass_card.dart';
 
@@ -217,6 +219,16 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
     final tags = ref.watch(tagsStreamProvider).value ?? const <TagEntity>[];
     final txTagIds =
         ref.watch(transactionTagIdsStreamProvider).value ?? const {};
+    final allSplits =
+        ref.watch(splitIousStreamProvider).value ?? const <SplitIou>[];
+    final splitsByTxId = <String, List<SplitIou>>{};
+    var pendingSplitsCount = 0;
+    for (final s in allSplits) {
+      if (!s.isSettled && s.owedMinor > 0) pendingSplitsCount++;
+      if (s.transactionId.isNotEmpty) {
+        splitsByTxId.putIfAbsent(s.transactionId, () => []).add(s);
+      }
+    }
     final hideBalances = ref.watch(privacyHideBalancesProvider);
 
     final tagById = {for (final t in tags) t.id: t};
@@ -402,6 +414,19 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
               ),
               const SizedBox(width: 8),
               _HistoryFilterPill(
+                label: 'Splits',
+                count: pendingSplitsCount,
+                selected: false,
+                onTap: () {
+                  Navigator.of(context).push(
+                    VaultaPageRoute(
+                      builder: (_) => const SplitManagementScreen(),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(width: 8),
+              _HistoryFilterPill(
                 label: 'Month',
                 count: monthCount,
                 selected: isMonthSelected,
@@ -505,6 +530,7 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
               _HistoryTxRow(
                 tx: tx,
                 category: tx.categoryId != null ? catById[tx.categoryId] : null,
+                splits: splitsByTxId[tx.id] ?? const [],
                 hideBalances: hideBalances,
                 bulkMode: _bulkMode,
                 selected: _selectedIds.contains(tx.id),
@@ -1334,6 +1360,7 @@ class _HistoryTxRow extends StatelessWidget {
   const _HistoryTxRow({
     required this.tx,
     this.category,
+    this.splits = const [],
     required this.hideBalances,
     required this.bulkMode,
     required this.selected,
@@ -1342,6 +1369,7 @@ class _HistoryTxRow extends StatelessWidget {
 
   final TransactionRecord tx;
   final CategoryEntity? category;
+  final List<SplitIou> splits;
   final bool hideBalances;
   final bool bulkMode;
   final bool selected;
@@ -1420,6 +1448,44 @@ class _HistoryTxRow extends StatelessWidget {
                       : DateFormat('hh:mm a').format(tx.transactionAt),
                   style: Theme.of(context).textTheme.labelMedium,
                 ),
+                if (splits.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Builder(
+                    builder: (context) {
+                      final pending = splits.where((s) => !s.isSettled).toList();
+                      final pendingOwed = pending.fold<int>(
+                        0,
+                        (sum, s) => sum + s.owedMinor,
+                      );
+                      final isPending = pending.isNotEmpty && pendingOwed > 0;
+                      return Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: (isPending
+                                  ? colors.income
+                                  : colors.textSecondary)
+                              .withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          isPending
+                              ? 'Split • ${hideBalances ? Money.masked() : Money.format(pendingOwed, trimTrailingZeroDecimals: true)} owed (${pending.length})'
+                              : 'Split settled',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: isPending
+                                ? colors.income
+                                : colors.textSecondary,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
               ],
             ),
           ),

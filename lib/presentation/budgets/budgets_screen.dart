@@ -47,6 +47,8 @@ class _BudgetsScreenState extends ConsumerState<BudgetsScreen> {
     final statuses = ref.watch(budgetStatusesProvider);
     final hideBalances = ref.watch(privacyHideBalancesProvider);
     final accounts = ref.watch(accountsStreamProvider).value ?? const <Account>[];
+    final categories =
+        ref.watch(categoriesStreamProvider).value ?? const <CategoryEntity>[];
     final tags = ref.watch(tagsStreamProvider).value ?? const <TagEntity>[];
     final txs =
         ref.watch(transactionsStreamProvider).value ?? const <TransactionRecord>[];
@@ -83,6 +85,7 @@ class _BudgetsScreenState extends ConsumerState<BudgetsScreen> {
     });
 
     final accountNames = {for (final a in accounts) a.id: a.name};
+    final categoryNames = {for (final c in categories) c.id: c.name};
     final tagNames = {for (final t in tags) t.id: t.name};
 
     return budgetsAsync.when(
@@ -231,6 +234,7 @@ class _BudgetsScreenState extends ConsumerState<BudgetsScreen> {
                   status: status,
                   hideBalances: hideBalances,
                   accountNames: accountNames,
+                  categoryNames: categoryNames,
                   tagNames: tagNames,
                   onTap: () => Navigator.of(context).push(
                     VaultaPageRoute(
@@ -359,6 +363,13 @@ class _DailySafeToSpendPill extends StatelessWidget {
     final colors = context.vaultaColors;
     final now = DateTime.now();
     final primary = statuses
+            .where(
+              (s) =>
+                  s.budget.budgetType == BudgetType.monthlyOverall &&
+                  s.budget.effectiveCategoryIds.isEmpty,
+            )
+            .firstOrNull ??
+        statuses
             .where((s) => s.budget.budgetType == BudgetType.monthlyOverall)
             .firstOrNull ??
         statuses.first;
@@ -799,6 +810,7 @@ class _BudgetCard extends StatelessWidget {
     required this.status,
     required this.hideBalances,
     required this.accountNames,
+    required this.categoryNames,
     required this.tagNames,
     required this.onTap,
     required this.onToggleActive,
@@ -808,6 +820,7 @@ class _BudgetCard extends StatelessWidget {
   final BudgetPeriodStatus status;
   final bool hideBalances;
   final Map<String, String> accountNames;
+  final Map<String, String> categoryNames;
   final Map<String, String> tagNames;
   final VoidCallback onTap;
   final VoidCallback onToggleActive;
@@ -871,7 +884,10 @@ class _BudgetCard extends StatelessWidget {
     final rangeLabel =
         '${DateFormat('dd MMM').format(status.periodStart)} – ${DateFormat('dd MMM').format(status.periodEnd)}';
 
+    final effectiveCats = status.budget.effectiveCategoryIds;
     final scopePills = <String>[
+      for (final cid in effectiveCats)
+        if (categoryNames.containsKey(cid)) categoryNames[cid]!,
       if (scope.zeroBasedBucket != null)
         '50/30/20: ${scope.zeroBasedBucket!.toUpperCase()}',
       for (final aid in scope.accountIds)
@@ -882,12 +898,16 @@ class _BudgetCard extends StatelessWidget {
         if (tagNames.containsKey(tid)) '#${tagNames[tid]}',
     ];
 
+    final isOverallMonthly =
+        status.budget.budgetType == BudgetType.monthlyOverall &&
+            effectiveCats.isEmpty;
+
     return GlassCard(
       onTap: onTap,
-      level: status.budget.budgetType == BudgetType.monthlyOverall
+      level: isOverallMonthly
           ? GlassSurfaceLevel.glass
           : GlassSurfaceLevel.standard,
-      elevated: status.budget.budgetType == BudgetType.monthlyOverall,
+      elevated: isOverallMonthly,
       padding: const EdgeInsets.all(18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1999,7 +2019,7 @@ class _BudgetDetailPageState extends ConsumerState<_BudgetDetailPage> {
             ),
 
             // 5. Scope & Filters Summary
-            if (budget.categoryId != null ||
+            if (budget.effectiveCategoryIds.isNotEmpty ||
                 scope.accountIds.isNotEmpty ||
                 scope.tagIds.isNotEmpty ||
                 (scope.merchantQuery?.isNotEmpty ?? false) ||
@@ -2012,15 +2032,15 @@ class _BudgetDetailPageState extends ConsumerState<_BudgetDetailPage> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    if (budget.categoryId != null &&
-                        catById.containsKey(budget.categoryId))
-                      Chip(
-                        avatar: Icon(
-                          categoryIconFor(catById[budget.categoryId]!.icon),
-                          size: 16,
+                    for (final cid in budget.effectiveCategoryIds)
+                      if (catById.containsKey(cid))
+                        Chip(
+                          avatar: Icon(
+                            categoryIconFor(catById[cid]!.icon),
+                            size: 16,
+                          ),
+                          label: Text(catById[cid]!.name),
                         ),
-                        label: Text(catById[budget.categoryId]!.name),
-                      ),
                     for (final accId in scope.accountIds)
                       if (accountById.containsKey(accId))
                         Chip(

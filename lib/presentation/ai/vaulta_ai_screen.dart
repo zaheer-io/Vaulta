@@ -180,13 +180,13 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
     if (disableAnim || widget.initialPrompt != null) {
       _launchCtrl.value = 1.0;
     } else if (isExisting) {
-      _launchCtrl.duration = const Duration(milliseconds: 700);
+      _launchCtrl.duration = const Duration(milliseconds: 320);
       _launchCtrl.forward(from: 0);
     } else {
       _launchCtrl.duration = const Duration(milliseconds: 1400);
       _launchCtrl.forward(from: 0);
     }
-    _scrollToBottom();
+    _scrollToBottom(immediate: isExisting);
 
     final initial = widget.initialPrompt?.trim();
     if (initial != null && initial.isNotEmpty && !_sentInitialPrompt) {
@@ -233,14 +233,19 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
     }
   }
 
-  void _scrollToBottom() {
+  void _scrollToBottom({bool immediate = false}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_scrollController.hasClients) return;
-      _scrollController.animateTo(
-        _scrollController.position.maxScrollExtent,
-        duration: const Duration(milliseconds: 240),
-        curve: Curves.easeOut,
-      );
+      final target = _scrollController.position.maxScrollExtent;
+      if (immediate) {
+        _scrollController.jumpTo(target);
+      } else {
+        _scrollController.animateTo(
+          target,
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOut,
+        );
+      }
     });
   }
 
@@ -1856,14 +1861,15 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
         animation: _launchCtrl,
         builder: (context, _) {
           final t = _launchCtrl.value;
-          // Stage 3 (0.57 - 0.82) for new chat, or (0.35 - 0.90) for existing chat.
+          // Existing chat starts immediately with a crisp 320ms entrance.
           final chromeOpacity = _isExistingChatLaunch
-              ? Curves.easeOutCubic.transform(
-                  ((t - 0.35) / 0.55).clamp(0.0, 1.0),
-                )
+              ? Curves.easeOutCubic.transform((t / 0.70).clamp(0.0, 1.0))
               : Curves.easeOutCubic.transform(
                   ((t - 0.55) / 0.25).clamp(0.0, 1.0),
                 );
+          final existingChatOpacity = _isExistingChatLaunch
+              ? Curves.easeOutCubic.transform(t.clamp(0.0, 1.0))
+              : chromeOpacity;
           final stage4Opacity = Curves.easeOutCubic.transform(
             ((t - 0.72) / 0.28).clamp(0.0, 1.0),
           );
@@ -1973,7 +1979,31 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
                       child: Stack(
                         children: [
                           !_historyLoaded
-                              ? const SizedBox.shrink()
+                              ? Center(
+                                  child: ScaleTransition(
+                                    scale: Tween<double>(begin: 0.92, end: 1.08)
+                                        .animate(
+                                      CurvedAnimation(
+                                        parent: _pulseCtrl,
+                                        curve: Curves.easeInOut,
+                                      ),
+                                    ),
+                                    child: Container(
+                                      width: 52,
+                                      height: 52,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: const Color(0xFF2563EB)
+                                            .withValues(alpha: 0.12),
+                                      ),
+                                      child: const Icon(
+                                        Icons.auto_awesome_rounded,
+                                        color: Color(0xFF2563EB),
+                                        size: 26,
+                                      ),
+                                    ),
+                                  ),
+                                )
                               : (_messages.isEmpty
                                   ? Opacity(
                                       opacity: stage4Opacity,
@@ -1992,13 +2022,16 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
                                       ),
                                     )
                                   : Opacity(
-                                      opacity: chromeOpacity,
+                                      opacity: existingChatOpacity,
                                       child: Transform.translate(
                                         offset: Offset(
                                           0,
-                                          (1.0 - chromeOpacity) * 14,
+                                          (1.0 - existingChatOpacity) * 18,
                                         ),
-                                        child: ListView.builder(
+                                        child: Transform.scale(
+                                          scale: 0.97 +
+                                              (0.03 * existingChatOpacity),
+                                          child: ListView.builder(
                                           controller: _scrollController,
                                           padding: EdgeInsets.fromLTRB(
                                               20, topPad, 20, 24),
@@ -2072,7 +2105,8 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
                                           },
                                         ),
                                       ),
-                                    )),
+                                    ),
+                                  )),
                           if (_showScrollDown && _messages.isNotEmpty)
                             Positioned(
                               left: 0,
@@ -3102,6 +3136,7 @@ class _FloatingGlassInputCapsule extends StatelessWidget {
           TextField(
             controller: controller,
             focusNode: focusNode,
+            textCapitalization: TextCapitalization.sentences,
             textInputAction: TextInputAction.send,
             minLines: 1,
             maxLines: 4,
@@ -3322,7 +3357,7 @@ class _StyleOptionPill extends StatelessWidget {
 }
 
 
-class _ReceiptScanningOverlay extends StatelessWidget {
+class _ReceiptScanningOverlay extends StatefulWidget {
   const _ReceiptScanningOverlay({
     required this.file,
     required this.pulseAnimation,
@@ -3332,105 +3367,325 @@ class _ReceiptScanningOverlay extends StatelessWidget {
   final Animation<double> pulseAnimation;
 
   @override
+  State<_ReceiptScanningOverlay> createState() =>
+      _ReceiptScanningOverlayState();
+}
+
+class _ReceiptScanningOverlayState extends State<_ReceiptScanningOverlay>
+    with SingleTickerProviderStateMixin {
+  static const _royalBlue = Color(0xFF2563EB);
+  static const _cyanGlow = Color(0xFF38BDF8);
+
+  late final AnimationController _scanCtrl;
+  int _activeStage = 0;
+
+  static const _stages = [
+    'Reading receipt text & layout',
+    'Detecting merchant, date & time',
+    'Extracting items, tax & total',
+    'Matching Vaulta category',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _scanCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1650),
+    )..repeat(reverse: true);
+    _advanceStages();
+  }
+
+  Future<void> _advanceStages() async {
+    for (var i = 1; i < _stages.length; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 950));
+      if (!mounted) return;
+      setState(() => _activeStage = i);
+    }
+  }
+
+  @override
+  void dispose() {
+    _scanCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final colors = context.vaultaColors;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final cardBg = isDark ? const Color(0xFF0F172A) : Colors.white;
+    final cardBg = isDark ? const Color(0xFF0B1220) : Colors.white;
     final borderCol = isDark
-        ? Colors.white.withValues(alpha: 0.14)
-        : const Color(0xFFE5E7EB);
+        ? _royalBlue.withValues(alpha: 0.35)
+        : const Color(0xFFDBEAFE);
 
     return BackdropFilter(
-      filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+      filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
       child: Container(
-        color: Colors.black.withValues(alpha: 0.36),
+        color: Colors.black.withValues(alpha: 0.54),
         alignment: Alignment.center,
-        padding: const EdgeInsets.all(28),
+        padding: const EdgeInsets.all(24),
         child: Container(
           width: double.infinity,
-          constraints: const BoxConstraints(maxWidth: 320),
-          padding: const EdgeInsets.all(22),
+          constraints: const BoxConstraints(maxWidth: 340),
+          padding: const EdgeInsets.fromLTRB(22, 20, 22, 22),
           decoration: BoxDecoration(
             color: cardBg,
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: borderCol),
+            borderRadius: BorderRadius.circular(26),
+            border: Border.all(color: borderCol, width: 1.4),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.18),
-                blurRadius: 28,
-                offset: const Offset(0, 12),
+                color: _royalBlue.withValues(alpha: 0.22),
+                blurRadius: 34,
+                offset: const Offset(0, 14),
               ),
             ],
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              AnimatedBuilder(
-                animation: pulseAnimation,
-                builder: (_, child) {
-                  final scale = 0.96 + (0.06 * pulseAnimation.value);
-                  return Transform.scale(scale: scale, child: child);
-                },
-                child: Stack(
-                  alignment: Alignment.center,
+              // AI Vision Pill
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                decoration: BoxDecoration(
+                  color: _royalBlue.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                  border: Border.all(
+                    color: _royalBlue.withValues(alpha: 0.32),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(16),
-                      child: Image.file(
-                        file,
-                        width: 112,
-                        height: 132,
-                        fit: BoxFit.cover,
+                    AnimatedBuilder(
+                      animation: widget.pulseAnimation,
+                      builder: (_, child) => Transform.scale(
+                        scale: 0.90 + (0.18 * widget.pulseAnimation.value),
+                        child: child,
+                      ),
+                      child: const Icon(
+                        Icons.auto_awesome_rounded,
+                        size: 14,
+                        color: _royalBlue,
                       ),
                     ),
-                    Container(
-                      width: 112,
-                      height: 132,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(16),
-                        color: colors.primaryAccent.withValues(alpha: 0.22),
-                        border: Border.all(
-                          color: colors.primaryAccent,
-                          width: 2,
-                        ),
-                      ),
-                      child: const Center(
-                        child: Icon(
-                          Icons.document_scanner_rounded,
-                          color: Colors.white,
-                          size: 34,
-                        ),
+                    const SizedBox(width: 6),
+                    const Text(
+                      'VAULTA AI VISION',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.0,
+                        color: _royalBlue,
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: 16),
+
+              // Focused Receipt Preview + Sweeping Laser Beam + Corner Reticles
+              SizedBox(
+                width: 176,
+                height: 204,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(18),
+                      child: Image.file(
+                        widget.file,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                    Container(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(18),
+                        color: const Color(0xFF0F172A).withValues(alpha: 0.24),
+                        border: Border.all(
+                          color: _royalBlue.withValues(alpha: 0.55),
+                          width: 1.5,
+                        ),
+                      ),
+                    ),
+                    // Sweeping Laser Scan Beam
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(18),
+                      child: AnimatedBuilder(
+                        animation: _scanCtrl,
+                        builder: (_, _) {
+                          final pos = Curves.easeInOut.transform(_scanCtrl.value);
+                          return Align(
+                            alignment: Alignment(0, -0.92 + (1.84 * pos)),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  height: 22,
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: [
+                                        _cyanGlow.withValues(alpha: 0.0),
+                                        _cyanGlow.withValues(alpha: 0.34),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                Container(
+                                  height: 2.5,
+                                  decoration: BoxDecoration(
+                                    color: _cyanGlow,
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color:
+                                            _cyanGlow.withValues(alpha: 0.85),
+                                        blurRadius: 10,
+                                        spreadRadius: 1.5,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                    // 4 Corner Reticles
+                    const _ScanCornerReticle(alignment: Alignment.topLeft),
+                    const _ScanCornerReticle(alignment: Alignment.topRight),
+                    const _ScanCornerReticle(alignment: Alignment.bottomLeft),
+                    const _ScanCornerReticle(alignment: Alignment.bottomRight),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+
               Text(
-                'Scanning Receipt with AI...',
+                'Analyzing Receipt...',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w800,
                     ),
               ),
-              const SizedBox(height: 6),
-              Text(
-                'Extracting shop, items, category, date, time & total',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: colors.textSecondary,
-                    ),
-              ),
-              const SizedBox(height: 16),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: LinearProgressIndicator(
-                  minHeight: 5,
-                  color: colors.primaryAccent,
-                  backgroundColor: colors.primaryAccent.withValues(alpha: 0.14),
+              const SizedBox(height: 12),
+
+              // AI Extraction Stage Pipeline
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.04)
+                      : const Color(0xFFF8FAFC),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: isDark
+                        ? Colors.white.withValues(alpha: 0.08)
+                        : const Color(0xFFE2E8F0),
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    for (var i = 0; i < _stages.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 7),
+                      Row(
+                        children: [
+                          if (i < _activeStage)
+                            const Icon(
+                              Icons.check_circle_rounded,
+                              size: 16,
+                              color: Color(0xFF10B981),
+                            )
+                          else if (i == _activeStage)
+                            AnimatedBuilder(
+                              animation: widget.pulseAnimation,
+                              builder: (_, _) => Container(
+                                width: 16,
+                                height: 16,
+                                alignment: Alignment.center,
+                                child: Container(
+                                  width: 8 + (3 * widget.pulseAnimation.value),
+                                  height: 8 + (3 * widget.pulseAnimation.value),
+                                  decoration: const BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: _royalBlue,
+                                  ),
+                                ),
+                              ),
+                            )
+                          else
+                            Icon(
+                              Icons.circle_outlined,
+                              size: 15,
+                              color:
+                                  colors.textSecondary.withValues(alpha: 0.45),
+                            ),
+                          const SizedBox(width: 9),
+                          Expanded(
+                            child: Text(
+                              _stages[i],
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: i == _activeStage
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: i <= _activeStage
+                                    ? colors.textPrimary
+                                    : colors.textSecondary
+                                        .withValues(alpha: 0.65),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ],
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ScanCornerReticle extends StatelessWidget {
+  const _ScanCornerReticle({required this.alignment});
+
+  final Alignment alignment;
+
+  @override
+  Widget build(BuildContext context) {
+    final isTop = alignment.y < 0;
+    final isLeft = alignment.x < 0;
+    const stroke = BorderSide(color: Color(0xFF38BDF8), width: 3);
+
+    return Align(
+      alignment: alignment,
+      child: Container(
+        width: 20,
+        height: 20,
+        margin: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.only(
+            topLeft: isTop && isLeft ? const Radius.circular(6) : Radius.zero,
+            topRight:
+                isTop && !isLeft ? const Radius.circular(6) : Radius.zero,
+            bottomLeft:
+                !isTop && isLeft ? const Radius.circular(6) : Radius.zero,
+            bottomRight:
+                !isTop && !isLeft ? const Radius.circular(6) : Radius.zero,
+          ),
+          border: Border(
+            top: isTop ? stroke : BorderSide.none,
+            bottom: !isTop ? stroke : BorderSide.none,
+            left: isLeft ? stroke : BorderSide.none,
+            right: !isLeft ? stroke : BorderSide.none,
           ),
         ),
       ),

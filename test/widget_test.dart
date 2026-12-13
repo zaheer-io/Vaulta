@@ -161,13 +161,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Create Budget'), findsOneWidget);
     await tester.scrollUntilVisible(
-      find.text('Add Wallets & Advanced Filters'),
+      find.text('Categories, Wallets & Advanced Filters'),
       200,
       scrollable: find.byType(Scrollable).first,
     );
-    await tester.ensureVisible(find.text('Add Wallets & Advanced Filters'));
+    await tester.ensureVisible(
+      find.text('Categories, Wallets & Advanced Filters'),
+    );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Add Wallets & Advanced Filters'));
+    await tester.tap(find.text('Categories, Wallets & Advanced Filters'));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Alert Thresholds'),

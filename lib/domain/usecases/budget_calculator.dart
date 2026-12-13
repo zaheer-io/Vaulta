@@ -63,6 +63,33 @@ class BudgetPeriodStatus {
     if (remainingAfterTodayDays <= 0) return 0;
     return remainingMinor ~/ remainingAfterTodayDays;
   }
+
+  /// Projected calendar date when this budget will exceed 100% at current burn
+  /// rate, or `null` if already over budget, zero spend, or on track.
+  DateTime? projectedExceedDate(DateTime referenceDate) {
+    if (isOverBudget || remainingMinor <= 0 || spentMinor <= 0) return null;
+    final today = DateTime(
+      referenceDate.year,
+      referenceDate.month,
+      referenceDate.day,
+    );
+    final startDay = DateTime(
+      periodStart.year,
+      periodStart.month,
+      periodStart.day,
+    );
+    final endDay = DateTime(periodEnd.year, periodEnd.month, periodEnd.day);
+    if (today.isAfter(endDay)) return null;
+
+    final elapsedDays = (today.difference(startDay).inDays + 1).clamp(1, 3660);
+    final dailyRate = spentMinor / elapsedDays;
+    if (dailyRate <= 0) return null;
+
+    final daysUntilExceed = (remainingMinor / dailyRate).ceil();
+    final projectedDay = today.add(Duration(days: daysUntilExceed));
+    if (projectedDay.isAfter(endDay)) return null;
+    return projectedDay;
+  }
 }
 
 /// Centralized budget, rollover, scope-filtering, and threshold engine.
@@ -134,7 +161,9 @@ class BudgetCalculator {
     TransactionRecord tx,
     Map<String, List<String>> txTagsByTxId,
   ) {
-    if (budget.categoryId != null && tx.categoryId != budget.categoryId) {
+    final allowedCategories = budget.effectiveCategoryIds;
+    if (allowedCategories.isNotEmpty &&
+        (tx.categoryId == null || !allowedCategories.contains(tx.categoryId))) {
       return false;
     }
     if (scope.accountIds.isNotEmpty &&
