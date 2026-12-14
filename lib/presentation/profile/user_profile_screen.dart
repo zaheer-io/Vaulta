@@ -43,45 +43,59 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
   static const List<_BuiltInAvatarOption> _builtInAvatars = [
     _BuiltInAvatarOption(
       icon: Icons.person_rounded,
-      label: 'Classic',
-      color: 0xFF2878F0,
+      label: 'Royal Blue',
+      color: 0xFF2563EB,
     ),
     _BuiltInAvatarOption(
-      icon: Icons.face_rounded,
-      label: 'Smile',
-      color: 0xFF0EA5E9,
+      icon: Icons.person_rounded,
+      label: 'Midnight',
+      color: 0xFF1E3A8A,
     ),
     _BuiltInAvatarOption(
-      icon: Icons.account_balance_wallet_rounded,
-      label: 'Wallet',
-      color: 0xFF21C997,
+      icon: Icons.person_rounded,
+      label: 'Slate',
+      color: 0xFF334155,
     ),
     _BuiltInAvatarOption(
-      icon: Icons.savings_rounded,
-      label: 'Saver',
-      color: 0xFF7957F5,
+      icon: Icons.person_rounded,
+      label: 'Emerald',
+      color: 0xFF059669,
     ),
     _BuiltInAvatarOption(
-      icon: Icons.trending_up_rounded,
-      label: 'Growth',
-      color: 0xFF10B981,
+      icon: Icons.person_rounded,
+      label: 'Indigo',
+      color: 0xFF4F46E5,
     ),
     _BuiltInAvatarOption(
-      icon: Icons.workspace_premium_rounded,
-      label: 'Pro',
-      color: 0xFFF59E0B,
+      icon: Icons.person_rounded,
+      label: 'Amber',
+      color: 0xFFD97706,
     ),
     _BuiltInAvatarOption(
-      icon: Icons.bolt_rounded,
-      label: 'Spark',
-      color: 0xFFF04475,
+      icon: Icons.person_rounded,
+      label: 'Crimson',
+      color: 0xFFE11D48,
     ),
     _BuiltInAvatarOption(
-      icon: Icons.shield_rounded,
-      label: 'Vault',
-      color: 0xFF6366F1,
+      icon: Icons.person_rounded,
+      label: 'Teal',
+      color: 0xFF0D9488,
     ),
   ];
+
+  String _computeInitials(String name) {
+    final parts = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return 'VU';
+    if (parts.length == 1) {
+      final word = parts.first;
+      return word.substring(0, word.length >= 2 ? 2 : 1).toUpperCase();
+    }
+    return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+  }
 
   static const _taglinePresets = [
     'Personal Finance',
@@ -252,30 +266,37 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
                             width: 66,
                             height: 66,
                             decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Colors.white.withValues(alpha: 0.18),
+                              borderRadius: BorderRadius.circular(20),
+                              color: Color(selectedAvatar.color)
+                                  .withValues(alpha: 0.92),
                               border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.55),
+                                color: Colors.white.withValues(alpha: 0.60),
                                 width: 1.5,
                               ),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.18),
+                                  blurRadius: 12,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
                             ),
+                            alignment: Alignment.center,
                             child: AnimatedSwitcher(
                               duration: disableAnimations
                                   ? Duration.zero
-                                  : const Duration(milliseconds: 240),
-                              transitionBuilder: (child, anim) =>
-                                  ScaleTransition(
-                                scale: anim,
-                                child: FadeTransition(
-                                  opacity: anim,
-                                  child: child,
+                                  : const Duration(milliseconds: 220),
+                              child: Text(
+                                _computeInitials(previewName),
+                                key: ValueKey(
+                                  '${_computeInitials(previewName)}-$_avatarIconIndex',
                                 ),
-                              ),
-                              child: Icon(
-                                selectedAvatar.icon,
-                                key: ValueKey(_avatarIconIndex),
-                                color: Colors.white,
-                                size: 32,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 23,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.6,
+                                ),
                               ),
                             ),
                           ),
@@ -370,19 +391,13 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
               ),
               const SizedBox(height: 16),
 
-              // 2. Compact "Choose Avatar" Card (4x2 Grid)
+              // 2. Monogram Accent Card
               _StaggeredSlideFade(
                 animation: _stagger(0.15, 0.72),
                 disableAnimations: disableAnimations,
-                child: Container(
+                child: GlassCard(
+                  level: GlassSurfaceLevel.standard,
                   padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: isDark ? colors.surfaceElevated : Colors.white,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: colors.glassBorder.withValues(alpha: 0.45),
-                    ),
-                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -390,25 +405,35 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           Text(
-                            'Choose Avatar',
+                            'Monogram Accent',
                             style: Theme.of(context)
                                 .textTheme
                                 .titleMedium
                                 ?.copyWith(fontWeight: FontWeight.w700),
                           ),
-                          Text(
-                            selectedAvatar.label,
-                            style: Theme.of(context)
-                                .textTheme
-                                .labelMedium
-                                ?.copyWith(
-                                  color: _royalBlue,
-                                  fontWeight: FontWeight.w700,
-                                ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Color(selectedAvatar.color)
+                                  .withValues(alpha: 0.14),
+                              borderRadius:
+                                  BorderRadius.circular(VaultaRadii.pill),
+                            ),
+                            child: Text(
+                              selectedAvatar.label,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: Color(selectedAvatar.color),
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 12),
+                      const SizedBox(height: 14),
                       GridView.builder(
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
@@ -418,7 +443,7 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
                           crossAxisCount: 4,
                           mainAxisSpacing: 10,
                           crossAxisSpacing: 10,
-                          childAspectRatio: 1.04,
+                          childAspectRatio: 0.90,
                         ),
                         itemBuilder: (context, index) {
                           final item = _builtInAvatars[index];
@@ -436,46 +461,54 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
                                   ? Duration.zero
                                   : const Duration(milliseconds: 200),
                               curve: Curves.easeOutCubic,
-                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 6,
+                              ),
                               decoration: BoxDecoration(
                                 color: selected
-                                    ? (isDark
-                                        ? _royalBlue.withValues(alpha: 0.18)
-                                        : const Color(0xFFEFF6FF))
+                                    ? itemColor.withValues(
+                                        alpha: isDark ? 0.22 : 0.10,
+                                      )
                                     : colors.backgroundStart
                                         .withValues(alpha: 0.42),
-                                borderRadius: BorderRadius.circular(16),
+                                borderRadius: BorderRadius.circular(14),
                                 border: Border.all(
                                   color: selected
-                                      ? _royalBlue
+                                      ? itemColor
                                       : colors.glassBorder
                                           .withValues(alpha: 0.5),
-                                  width: selected ? 1.5 : 1.0,
+                                  width: selected ? 1.6 : 1.0,
                                 ),
                               ),
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  AnimatedScale(
-                                    duration: disableAnimations
-                                        ? Duration.zero
-                                        : const Duration(milliseconds: 200),
-                                    scale: selected ? 1.08 : 1.0,
-                                    child: CircleAvatar(
-                                      radius: 17,
-                                      backgroundColor: selected
-                                          ? _royalBlue
-                                          : itemColor.withValues(alpha: 0.16),
-                                      child: Icon(
-                                        item.icon,
-                                        size: 18,
-                                        color: selected
-                                            ? Colors.white
-                                            : itemColor,
-                                      ),
+                                  Container(
+                                    width: 28,
+                                    height: 28,
+                                    decoration: BoxDecoration(
+                                      color: itemColor,
+                                      borderRadius: BorderRadius.circular(9),
                                     ),
+                                    alignment: Alignment.center,
+                                    child: selected
+                                        ? const Icon(
+                                            Icons.check_rounded,
+                                            size: 16,
+                                            color: Colors.white,
+                                          )
+                                        : Text(
+                                            _computeInitials(previewName),
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          ),
                                   ),
-                                  const SizedBox(height: 4),
+                                  const SizedBox(height: 5),
                                   Text(
                                     item.label,
                                     maxLines: 1,
@@ -486,7 +519,9 @@ class _UserProfileScreenState extends ConsumerState<UserProfileScreen>
                                           ? FontWeight.w700
                                           : FontWeight.w500,
                                       color: selected
-                                          ? _royalBlue
+                                          ? (isDark
+                                              ? Colors.white
+                                              : itemColor)
                                           : colors.textSecondary,
                                     ),
                                   ),

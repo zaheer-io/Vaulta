@@ -319,9 +319,14 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
       _scrollToBottom();
     } catch (e) {
       if (!mounted) return;
+      final errText = e.toString();
+      final isMissingApi = errText.toLowerCase().contains('api key');
       setState(() {
+        if (isMissingApi) {
+          _messages = priorHistory;
+        }
         _loading = false;
-        _errorMessage = e.toString();
+        _errorMessage = errText;
       });
     }
   }

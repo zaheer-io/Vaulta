@@ -104,62 +104,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         body: ListView(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
           children: [
-            // 1. Compact Interactive Trust & Vault Status Pill
-            GestureDetector(
-              onTap: () => _showTrustExplainerSheet(context),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.primaryAccent.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(VaultaRadii.pill),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      (cloudUser != null && _isOnline)
-                          ? Icons.verified_user_rounded
-                          : Icons.shield_outlined,
-                      size: 18,
-                      color: colors.primaryAccent,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        (cloudUser != null && _isOnline)
-                            ? 'End-to-End Encrypted • Cloud Sync On'
-                            : 'Offline Mode • Local Encrypted',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: colors.primaryAccent,
-                        ),
-                      ),
-                    ),
-                    Icon(
-                      Icons.info_outline_rounded,
-                      size: 16,
-                      color: colors.primaryAccent,
-                    ),
+            // 1. Premium Royal Blue User, Vault & Sync Hero Card
+            Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(VaultaRadii.featureCard),
+                gradient: const LinearGradient(
+                  colors: [
+                    Color(0xFF1E3A8A),
+                    Color(0xFF2563EB),
+                    Color(0xFF3B82F6),
                   ],
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
                 ),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF2563EB).withValues(alpha: 0.28),
+                    blurRadius: 22,
+                    offset: const Offset(0, 10),
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(height: 14),
-
-            // 2. Unified Account & Sync Hero Card
-            GlassCard(
-              elevated: true,
-              borderRadius: VaultaRadii.featureCard,
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(18),
               child: Column(
                 children: [
                   InkWell(
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(16),
                     onTap: () => Navigator.of(context).push(
                       VaultaPageRoute(
                         builder: (_) => const UserProfileScreen(),
@@ -167,15 +137,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                     child: Row(
                       children: [
-                        CircleAvatar(
-                          radius: 26,
-                          backgroundColor: Color(profile.avatarColor),
+                        Container(
+                          width: 56,
+                          height: 56,
+                          decoration: BoxDecoration(
+                            color: Color(profile.avatarColor)
+                                .withValues(alpha: 0.90),
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.55),
+                              width: 1.5,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.18),
+                                blurRadius: 10,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          alignment: Alignment.center,
                           child: Text(
                             profile.initials,
                             style: const TextStyle(
                               color: Colors.white,
-                              fontSize: 17,
+                              fontSize: 19,
                               fontWeight: FontWeight.w800,
+                              letterSpacing: 0.5,
                             ),
                           ),
                         ),
@@ -186,81 +174,107 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             children: [
                               Text(
                                 profile.displayName,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleMedium
-                                    ?.copyWith(fontWeight: FontWeight.w700),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                cloudUser?.email ??
-                                    '${profile.tagline} • Tap to edit profile',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.bodyMedium,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 18.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.3,
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                cloudUser?.email ?? profile.tagline,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.84),
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                ),
                               ),
                             ],
                           ),
                         ),
-                        const Icon(Icons.chevron_right_rounded),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 11,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.16),
+                            borderRadius:
+                                BorderRadius.circular(VaultaRadii.pill),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.25),
+                            ),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                'Profile',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              SizedBox(width: 3),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                color: Colors.white,
+                                size: 16,
+                              ),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 12),
-                  const Divider(height: 1),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: GestureDetector(
-                          onTap: cloudUser == null
-                              ? () => Navigator.of(context).push(
-                                    VaultaPageRoute(
-                                      builder: (_) => const CloudAuthScreen(),
-                                    ),
-                                  )
-                              : null,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 8,
-                            ),
-                            decoration: BoxDecoration(
-                              color: (cloudUser != null
-                                      ? colors.income
-                                      : colors.primaryAccent)
-                                  .withValues(alpha: 0.12),
-                              borderRadius:
-                                  BorderRadius.circular(VaultaRadii.pill),
-                            ),
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.16),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: GestureDetector(
+                            onTap: () => _showTrustExplainerSheet(context),
                             child: Row(
-                              mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
-                                  cloudUser != null
-                                      ? Icons.cloud_done_rounded
-                                      : Icons.cloud_outlined,
+                                  (cloudUser != null && _isOnline)
+                                      ? Icons.verified_user_rounded
+                                      : Icons.shield_outlined,
                                   size: 16,
-                                  color: cloudUser != null
-                                      ? colors.income
-                                      : colors.primaryAccent,
+                                  color: Colors.white,
                                 ),
                                 const SizedBox(width: 8),
                                 Flexible(
                                   child: Text(
                                     cloudUser == null
-                                        ? 'Cloud Sync (Optional) • Tap to sign in'
+                                        ? 'Offline Mode • Local Encrypted'
                                         : (lastSync == null
-                                            ? 'Auto-sync active'
-                                            : 'Auto-synced • ${TimeOfDay.fromDateTime(lastSync).format(context)}'),
+                                            ? 'E2E Encrypted • Sync On'
+                                            : 'Synced • ${TimeOfDay.fromDateTime(lastSync).format(context)}'),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
+                                    style: const TextStyle(
+                                      color: Colors.white,
                                       fontSize: 12,
                                       fontWeight: FontWeight.w600,
-                                      color: cloudUser != null
-                                          ? colors.income
-                                          : colors.primaryAccent,
                                     ),
                                   ),
                                 ),
@@ -268,49 +282,115 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             ),
                           ),
                         ),
-                      ),
-                      if (cloudUser != null) ...[
                         const SizedBox(width: 8),
-                        IconButton.filledTonal(
-                          tooltip: 'Sync Now',
-                          onPressed: _busy
-                              ? null
-                              : () async {
-                                  setState(() => _busy = true);
-                                  try {
-                                    final res = await ref
-                                        .read(cloudSyncServiceProvider)
-                                        .syncAll(cloudUser.uid);
-                                    ref
-                                        .read(lastCloudSyncProvider.notifier)
-                                        .set(res.syncedAt);
-                                    await ref
-                                        .read(userProfileProvider.notifier)
-                                        .reload();
-                                    if (context.mounted) {
-                                      VaultaToast.success(
-                                        context,
-                                        'Synced (${res.pushedCount} up, ${res.pulledCount} down)',
-                                      );
+                        if (cloudUser == null)
+                          GestureDetector(
+                            onTap: () => Navigator.of(context).push(
+                              VaultaPageRoute(
+                                builder: (_) => const CloudAuthScreen(),
+                              ),
+                            ),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius:
+                                    BorderRadius.circular(VaultaRadii.pill),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.cloud_outlined,
+                                    size: 14,
+                                    color: Color(0xFF1E3A8A),
+                                  ),
+                                  SizedBox(width: 5),
+                                  Text(
+                                    'Cloud Sync',
+                                    style: TextStyle(
+                                      color: Color(0xFF1E3A8A),
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                        else
+                          GestureDetector(
+                            onTap: _busy
+                                ? null
+                                : () async {
+                                    setState(() => _busy = true);
+                                    try {
+                                      final res = await ref
+                                          .read(cloudSyncServiceProvider)
+                                          .syncAll(cloudUser.uid);
+                                      ref
+                                          .read(lastCloudSyncProvider.notifier)
+                                          .set(res.syncedAt);
+                                      await ref
+                                          .read(userProfileProvider.notifier)
+                                          .reload();
+                                      if (context.mounted) {
+                                        VaultaToast.success(
+                                          context,
+                                          'Synced (${res.pushedCount} up, ${res.pulledCount} down)',
+                                        );
+                                      }
+                                    } catch (e) {
+                                      if (context.mounted) {
+                                        VaultaToast.error(
+                                          context,
+                                          'Sync failed: $e',
+                                        );
+                                      }
+                                    } finally {
+                                      if (mounted) {
+                                        setState(() => _busy = false);
+                                      }
                                     }
-                                  } catch (e) {
-                                    if (context.mounted) {
-                                      VaultaToast.error(
-                                        context,
-                                        'Sync failed: $e',
-                                      );
-                                    }
-                                  } finally {
-                                    if (mounted) setState(() => _busy = false);
-                                  }
-                                },
-                          icon: Icon(
-                            _busy ? Icons.hourglass_top_rounded : Icons.sync_rounded,
-                            size: 18,
+                                  },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius:
+                                    BorderRadius.circular(VaultaRadii.pill),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    _busy
+                                        ? Icons.hourglass_top_rounded
+                                        : Icons.sync_rounded,
+                                    size: 14,
+                                    color: const Color(0xFF1E3A8A),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    _busy ? 'Syncing' : 'Sync Now',
+                                    style: const TextStyle(
+                                      color: Color(0xFF1E3A8A),
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
-                        ),
                       ],
-                    ],
+                    ),
                   ),
                 ],
               ),
@@ -327,51 +407,36 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ),
             const SizedBox(height: 20),
 
-            // 4. Hub-and-Spoke Drill-Downs (Compact Viewport Navigation)
+            // 4. Hub-and-Spoke Drill-Downs (Modern Grouped Menu Cards)
             _SectionLabel('Vault & Workspace'),
             const SizedBox(height: 8),
             GlassCard(
               level: GlassSurfaceLevel.standard,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              borderRadius: 20,
+              padding: EdgeInsets.zero,
               child: Column(
                 children: [
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: _MonochromeIcon(
-                      icon: Icons.category_outlined,
-                      color: colors.textPrimary,
-                    ),
-                    title: const Text('Categories, Labels & Locations'),
-                    subtitle: const Text(
-                      'Icons, tags & time windows',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: const Icon(Icons.chevron_right_rounded),
+                  _SettingsMenuRow(
+                    icon: Icons.category_outlined,
+                    iconColor: const Color(0xFF2563EB),
+                    title: 'Categories, Labels & Locations',
+                    subtitle: 'Icons, tags & time windows',
                     onTap: () => Navigator.of(context).push(
                       VaultaPageRoute(
                         builder: (_) => const ManageCategoriesTagsScreen(),
                       ),
                     ),
                   ),
-                  const Divider(height: 1, thickness: 0.5, indent: 52),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: _MonochromeIcon(
-                      icon: Icons.lock_outline_rounded,
-                      color: colors.textPrimary,
-                    ),
-                    title: const Text('Security & Privacy'),
-                    subtitle: Text(
-                      (_biometricEnabled || _pinEnabled)
-                          ? 'App Lock enabled${hideBalances ? ' • Balances hidden' : ''}'
-                          : (hideBalances
-                              ? 'Balances hidden'
-                              : 'PIN, biometrics & balance masking'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: const Icon(Icons.chevron_right_rounded),
+                  _SettingsRowDivider(colors: colors),
+                  _SettingsMenuRow(
+                    icon: Icons.lock_outline_rounded,
+                    iconColor: const Color(0xFF059669),
+                    title: 'Security & Privacy',
+                    subtitle: (_biometricEnabled || _pinEnabled)
+                        ? 'App Lock enabled${hideBalances ? ' • Balances hidden' : ''}'
+                        : (hideBalances
+                            ? 'Balances hidden'
+                            : 'PIN, biometrics & balance masking'),
                     onTap: () => Navigator.of(context).push(
                       VaultaPageRoute(
                         builder: (_) => _SecurityPrivacyPage(
@@ -383,20 +448,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                     ),
                   ),
-                  const Divider(height: 1, thickness: 0.5, indent: 52),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: _MonochromeIcon(
-                      icon: Icons.notifications_none_rounded,
-                      color: colors.textPrimary,
-                    ),
-                    title: const Text('Notifications & Reminders'),
-                    subtitle: const Text(
-                      'Salary, bills & budget alerts',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: const Icon(Icons.chevron_right_rounded),
+                  _SettingsRowDivider(colors: colors),
+                  _SettingsMenuRow(
+                    icon: Icons.notifications_none_rounded,
+                    iconColor: const Color(0xFFD97706),
+                    title: 'Notifications & Reminders',
+                    subtitle: 'Salary, bills & budget alerts',
                     onTap: () => Navigator.of(context).push(
                       VaultaPageRoute(
                         builder: (_) => _NotificationsSettingsPage(
@@ -405,20 +462,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                     ),
                   ),
-                  const Divider(height: 1, thickness: 0.5, indent: 52),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: _MonochromeIcon(
-                      icon: Icons.cloud_upload_outlined,
-                      color: colors.textPrimary,
-                    ),
-                    title: const Text('Backup, Restore & Export'),
-                    subtitle: const Text(
-                      'Encrypted ZIP, JSON, CSV & PDF',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: const Icon(Icons.chevron_right_rounded),
+                  _SettingsRowDivider(colors: colors),
+                  _SettingsMenuRow(
+                    icon: Icons.cloud_upload_outlined,
+                    iconColor: const Color(0xFF4F46E5),
+                    title: 'Backup, Restore & Export',
+                    subtitle: 'Encrypted ZIP, JSON, CSV & PDF',
                     onTap: () => Navigator.of(context).push(
                       VaultaPageRoute(
                         builder: (_) => _BackupExportPage(
@@ -442,26 +491,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             const SizedBox(height: 8),
             GlassCard(
               level: GlassSurfaceLevel.standard,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              borderRadius: 20,
+              padding: EdgeInsets.zero,
               child: Column(
                 children: [
-                  SwitchListTile.adaptive(
-                    contentPadding: EdgeInsets.zero,
-                    secondary: _MonochromeIcon(
-                      icon: Icons.vibration_rounded,
-                      color: colors.textPrimary,
-                    ),
-                    title: const Text('Keypad Vibration'),
-                    subtitle: const Text(
-                      'Haptic feedback when typing amounts',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                  _SettingsToggleRow(
+                    icon: Icons.vibration_rounded,
+                    iconColor: const Color(0xFF2563EB),
+                    title: 'Keypad Vibration',
+                    subtitle: 'Haptic feedback when typing amounts',
                     value: ref.watch(hapticFeedbackProvider),
                     onChanged: (v) =>
                         ref.read(hapticFeedbackProvider.notifier).set(v),
                   ),
-                  const Divider(height: 1, thickness: 0.5, indent: 52),
+                  _SettingsRowDivider(colors: colors),
                   PopupMenuButton<int>(
                     initialValue: ref.watch(weekStartProvider),
                     onSelected: (v) =>
@@ -476,13 +519,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         child: Text('Sunday'),
                       ),
                     ],
-                    child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: _MonochromeIcon(
-                        icon: Icons.calendar_view_week_rounded,
-                        color: colors.textPrimary,
-                      ),
-                      title: const Text('Week Starts On'),
+                    child: _SettingsMenuRow(
+                      icon: Icons.calendar_view_week_rounded,
+                      iconColor: const Color(0xFF0D9488),
+                      title: 'Week Starts On',
                       trailing: _TrailingValuePill(
                         label: ref.watch(weekStartProvider) == DateTime.sunday
                             ? 'Sunday'
@@ -490,14 +530,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                     ),
                   ),
-                  const Divider(height: 1, thickness: 0.5, indent: 52),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: _MonochromeIcon(
-                      icon: Icons.currency_rupee_rounded,
-                      color: colors.textPrimary,
-                    ),
-                    title: const Text('Default Currency'),
+                  _SettingsRowDivider(colors: colors),
+                  _SettingsMenuRow(
+                    icon: Icons.currency_rupee_rounded,
+                    iconColor: const Color(0xFF475569),
+                    title: 'Default Currency',
                     trailing: const _TrailingValuePill(label: 'INR (₹)'),
                     onTap: () => VaultaToast.info(
                       context,
@@ -507,49 +544,34 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ],
               ),
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 20),
 
             // 6. About & Legal
             _SectionLabel('About & Legal'),
             const SizedBox(height: 8),
             GlassCard(
               level: GlassSurfaceLevel.standard,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+              borderRadius: 20,
+              padding: EdgeInsets.zero,
               child: Column(
                 children: [
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: _MonochromeIcon(
-                      icon: Icons.policy_outlined,
-                      color: colors.textPrimary,
-                    ),
-                    title: const Text('Privacy Policy & Terms'),
-                    subtitle: const Text(
-                      'Offline-first storage, sync & data rights',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: const Icon(Icons.chevron_right_rounded),
+                  _SettingsMenuRow(
+                    icon: Icons.policy_outlined,
+                    iconColor: const Color(0xFF475569),
+                    title: 'Privacy Policy & Terms',
+                    subtitle: 'Offline-first storage, sync & data rights',
                     onTap: () => Navigator.of(context).push(
                       VaultaPageRoute(
                         builder: (_) => const _PrivacyPolicyPage(),
                       ),
                     ),
                   ),
-                  const Divider(height: 1, thickness: 0.5, indent: 52),
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: _MonochromeIcon(
-                      icon: Icons.code_rounded,
-                      color: colors.textPrimary,
-                    ),
-                    title: const Text('About & Developer'),
-                    subtitle: const Text(
-                      'Muhammed Zaheer R • v1.0.5',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: const Icon(Icons.chevron_right_rounded),
+                  _SettingsRowDivider(colors: colors),
+                  _SettingsMenuRow(
+                    icon: Icons.code_rounded,
+                    iconColor: const Color(0xFF2563EB),
+                    title: 'About & Developer',
+                    subtitle: 'Muhammed Zaheer R • v1.0.6',
                     onTap: () => Navigator.of(context).push(
                       VaultaPageRoute(
                         builder: (_) => const _AboutDeveloperPage(),
@@ -565,22 +587,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             const SizedBox(height: 8),
             GlassCard(
               level: GlassSurfaceLevel.standard,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              child: ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: _MonochromeIcon(
-                  icon: Icons.manage_accounts_outlined,
-                  color: colors.textPrimary,
-                ),
-                title: const Text('Account & Data Management'),
-                subtitle: Text(
-                  cloudUser != null
-                      ? 'Sign out, erase local data & delete account'
-                      : 'Erase local device data',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                trailing: const Icon(Icons.chevron_right_rounded),
+              borderRadius: 20,
+              padding: EdgeInsets.zero,
+              child: _SettingsMenuRow(
+                icon: Icons.manage_accounts_outlined,
+                iconColor: const Color(0xFFE11D48),
+                title: 'Account & Data Management',
+                subtitle: cloudUser != null
+                    ? 'Sign out, erase local data & delete account'
+                    : 'Erase local device data',
                 onTap: () => Navigator.of(context).push(
                   VaultaPageRoute(
                     builder: (_) => _AccountDataPage(
@@ -589,6 +604,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       onDeleteCloud: _deleteCloudAccount,
                     ),
                   ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 24),
+            Center(
+              child: Text(
+                'Vaulta v1.0.6 • Private & Offline-First',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: colors.textSecondary.withValues(alpha: 0.7),
                 ),
               ),
             ),
@@ -1460,6 +1486,166 @@ class _SegmentOption extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _SettingsMenuRow extends StatelessWidget {
+  const _SettingsMenuRow({
+    required this.icon,
+    required this.iconColor,
+    required this.title,
+    this.subtitle,
+    this.trailing,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final String title;
+  final String? subtitle;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.vaultaColors;
+    final content = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      child: Row(
+        children: [
+          _IconBadge(icon: icon, color: iconColor),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: colors.textPrimary,
+                  ),
+                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          trailing ??
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: colors.textSecondary.withValues(alpha: 0.7),
+              ),
+        ],
+      ),
+    );
+    if (onTap == null) return content;
+    return InkWell(
+      onTap: onTap,
+      child: content,
+    );
+  }
+}
+
+class _SettingsToggleRow extends StatelessWidget {
+  const _SettingsToggleRow({
+    required this.icon,
+    required this.iconColor,
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final String title;
+  final String subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.vaultaColors;
+    return InkWell(
+      onTap: () => onChanged(!value),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+        child: Row(
+          children: [
+            _IconBadge(icon: icon, color: iconColor),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Switch.adaptive(
+              value: value,
+              activeTrackColor: const Color(0xFF2563EB),
+              onChanged: onChanged,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsRowDivider extends StatelessWidget {
+  const _SettingsRowDivider({required this.colors});
+
+  final VaultaColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return Divider(
+      height: 1,
+      thickness: 0.5,
+      indent: 68,
+      endIndent: 16,
+      color: colors.glassBorder.withValues(alpha: 0.55),
     );
   }
 }
@@ -2502,7 +2688,7 @@ class _AboutDeveloperPage extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Vaulta • v1.0.5',
+                          'Vaulta • v1.0.6',
                           style:
                               Theme.of(context).textTheme.titleSmall?.copyWith(
                                     fontWeight: FontWeight.w800,

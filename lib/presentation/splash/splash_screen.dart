@@ -42,7 +42,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   late final AnimationController _animCtrl;
 
   Timer? _delayTimer;
+  Timer? _maxWaitTimer;
   bool _minDelayDone = false;
+  bool _maxWaitReached = false;
   bool _lockChecked = false;
   bool _profileLoaded = false;
   bool _hapticFired = false;
@@ -54,7 +56,6 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   @override
   void initState() {
     super.initState();
-    // Stage 1: Zoom-Through Wallet animation (0ms - 650ms).
     _animCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 650),
@@ -68,10 +69,20 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
       _minDelayDone = true;
       _tryNavigate();
     });
+
+    // Fallback guard so a stalled or errored stream never traps the user on splash.
+    _maxWaitTimer = Timer(const Duration(seconds: 4), () {
+      if (!mounted) return;
+      _minDelayDone = true;
+      _lockChecked = true;
+      _profileLoaded = true;
+      _maxWaitReached = true;
+      _tryNavigate();
+    });
   }
 
   void _onAnimTick() {
-    if (!_hapticFired && _animCtrl.value >= 0.46) {
+    if (!_hapticFired && _animCtrl.value >= 0.45) {
       _hapticFired = true;
       if (MediaQuery.maybeDisableAnimationsOf(context) != true) {
         HapticFeedback.selectionClick();
@@ -91,6 +102,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
   void dispose() {
     _animCtrl.removeListener(_onAnimTick);
     _delayTimer?.cancel();
+    _maxWaitTimer?.cancel();
     _animCtrl.dispose();
     super.dispose();
   }
@@ -151,12 +163,13 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
       return;
     }
     final accountsAsync = ref.read(accountsStreamProvider);
-    if (!accountsAsync.hasValue) return;
+    final accountsReady = accountsAsync.hasValue || accountsAsync.hasError;
+    if (!accountsReady && !_maxWaitReached) return;
 
     final accounts = accountsAsync.value ?? const [];
     final onboardingCompleted = ref.read(onboardingCompletedProvider);
 
-    if (accounts.isEmpty && !onboardingCompleted) {
+    if (accountsReady && accounts.isEmpty && !onboardingCompleted) {
       _navigated = true;
       Navigator.of(context).pushReplacement(
         FadePageRoute<void>(page: const OnboardingScreen()),
@@ -165,7 +178,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     }
 
     final txsAsync = ref.read(transactionsStreamProvider);
-    if (!txsAsync.hasValue) return;
+    final txsReady = txsAsync.hasValue || txsAsync.hasError;
+    if (!txsReady && !_maxWaitReached) return;
 
     _navigated = true;
 
@@ -186,73 +200,47 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
       ref.listen(transactionsStreamProvider, (_, _) => _tryNavigate());
     }
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    // Match Android native LaunchTheme (#0F172A) consistently so Light/Dark
+    // theme loading never causes a mid-splash background flash.
     const navyBg = Color(0xFF0F172A);
-    final homeBg = isDark ? const Color(0xFF121212) : const Color(0xFFF9F8F6);
-    final titleColor =
-        isDark ? const Color(0xFFF9FAFB) : const Color(0xFF111827);
-    const mutedColor = Color(0xFF6B7280);
+    const titleColor = Color(0xFFF9FAFB);
+    const mutedColor = Color(0xFF94A3B8);
 
     return AnimatedBuilder(
       animation: _animCtrl,
       builder: (context, _) {
-        final p = _animCtrl.value;
-        // Phase A: 0ms - 300ms (0.0 -> 0.4615)
-        const phaseASplit = 300.0 / 650.0;
-        final isPhaseA = p < phaseASplit;
-
-        final phaseAT = Curves.easeInExpo.transform(
-          (p / phaseASplit).clamp(0.0, 1.0),
-        );
-        final phaseBT = Curves.easeOutBack.transform(
-          ((p - phaseASplit) / (1.0 - phaseASplit)).clamp(0.0, 1.0),
-        );
-        final bgBlend = Curves.easeOutCubic.transform(
-          ((p - phaseASplit) / (1.0 - phaseASplit)).clamp(0.0, 1.0),
-        );
-
-        final bgColor = Color.lerp(navyBg, homeBg, bgBlend)!;
-        final logoScale = isPhaseA
-            ? lerpDouble(1.0, 14.0, phaseAT)!
-            : lerpDouble(1.25, 1.0, phaseBT)!;
-
-        // Blue wallet wash momentarily fills the screen at 300ms, then clears in Phase B.
-        final walletFillAlpha = isPhaseA
-            ? ((p - 0.34) / 0.12).clamp(0.0, 1.0)
-            : (1.0 - Curves.easeOutCubic.transform((bgBlend * 1.4).clamp(0.0, 1.0)));
-
-        final logoCardBg =
-            isDark ? const Color(0xFF1E1E1E) : const Color(0xFFFFFFFF);
-        final logoCardBorder = isDark
-            ? Colors.white.withValues(alpha: 0.12)
-            : const Color(0xFFE5E7EB);
+        final p = _animCtrl.value.clamp(0.0, 1.0);
+        final logoT = Curves.easeOutCubic.transform((p / 0.55).clamp(0.0, 1.0));
+        final logoScale = lerpDouble(0.92, 1.0, logoT)!;
+        final auraAlpha = Curves.easeOutCubic.transform((p / 0.70).clamp(0.0, 1.0));
 
         final contentOpacity = Curves.easeOutCubic.transform(
-          ((p - phaseASplit - 0.08) / 0.40).clamp(0.0, 1.0),
+          ((p - 0.22) / 0.50).clamp(0.0, 1.0),
         );
-        final contentSlideY = lerpDouble(12.0, 0.0, contentOpacity)!;
+        final contentSlideY = lerpDouble(10.0, 0.0, contentOpacity)!;
 
         return Scaffold(
-          backgroundColor: bgColor,
+          backgroundColor: navyBg,
           body: Stack(
             children: [
-              if (walletFillAlpha > 0.01)
-                Positioned.fill(
+              // Subtle Royal Blue ambient glow behind the centered logo.
+              Positioned.fill(
+                child: IgnorePointer(
                   child: DecoratedBox(
                     decoration: BoxDecoration(
-                      gradient: LinearGradient(
+                      gradient: RadialGradient(
+                        center: const Alignment(0, -0.06),
+                        radius: 0.75,
                         colors: [
-                          const Color(0xFF1E3A8A)
-                              .withValues(alpha: walletFillAlpha),
                           const Color(0xFF2563EB)
-                              .withValues(alpha: walletFillAlpha),
+                              .withValues(alpha: 0.24 * auraAlpha),
+                          navyBg.withValues(alpha: 0.0),
                         ],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
                       ),
                     ),
                   ),
                 ),
+              ),
               SafeArea(
                 child: Column(
                   children: [
@@ -269,18 +257,17 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                                 width: 108,
                                 height: 108,
                                 decoration: BoxDecoration(
-                                  color: logoCardBg,
+                                  color: const Color(0xFF1E293B),
                                   borderRadius: BorderRadius.circular(26),
                                   border: Border.all(
-                                    color: logoCardBorder,
+                                    color: Colors.white.withValues(alpha: 0.12),
                                     width: 1,
                                   ),
                                   boxShadow: [
                                     BoxShadow(
-                                      color: const Color(0xFF2563EB).withValues(
-                                        alpha: isDark ? 0.28 : 0.16,
-                                      ),
-                                      blurRadius: 26,
+                                      color: const Color(0xFF2563EB)
+                                          .withValues(alpha: 0.26 * auraAlpha),
+                                      blurRadius: 24,
                                       offset: const Offset(0, 10),
                                     ),
                                   ],
@@ -295,7 +282,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                             opacity: contentOpacity,
                             child: Transform.translate(
                               offset: Offset(0, contentSlideY),
-                              child: Column(
+                              child: const Column(
                                 children: [
                                   Text(
                                     'Vaulta',
@@ -307,8 +294,8 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                                       color: titleColor,
                                     ),
                                   ),
-                                  const SizedBox(height: 6),
-                                  const Text(
+                                  SizedBox(height: 6),
+                                  Text(
                                     'Private & Offline-First',
                                     style: TextStyle(
                                       fontSize: 14.5,

@@ -318,23 +318,26 @@ class _ActivityScreenState extends ConsumerState<ActivityScreen> {
               ),
             ),
             const SizedBox(width: 8),
-            IconButton.filledTonal(
+            _HistoryActionIconButton(
               tooltip: 'Filters',
-              onPressed: () => _openFilterSheet(context),
-              icon: Badge(
-                isLabelVisible: criteria.hasActiveFilters,
-                child: const Icon(Icons.tune_rounded),
-              ),
+              active: criteria.hasActiveFilters,
+              showBadge: criteria.hasActiveFilters,
+              icon: criteria.hasActiveFilters
+                  ? Icons.filter_alt_rounded
+                  : Icons.filter_list_rounded,
+              onTap: () => _openFilterSheet(context),
             ),
-            IconButton.filledTonal(
-              tooltip: 'Bulk Select',
-              onPressed: () => setState(() {
+            const SizedBox(width: 6),
+            _HistoryActionIconButton(
+              tooltip: _bulkMode ? 'Exit Select' : 'Select',
+              active: _bulkMode,
+              icon: _bulkMode
+                  ? Icons.check_circle_rounded
+                  : Icons.check_circle_outline_rounded,
+              onTap: () => setState(() {
                 _bulkMode = !_bulkMode;
                 _selectedIds.clear();
               }),
-              icon: Icon(
-                _bulkMode ? Icons.checklist_rtl_rounded : Icons.checklist_rounded,
-              ),
             ),
           ],
         ),
@@ -1566,6 +1569,75 @@ class _FilterPill extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HistoryActionIconButton extends StatelessWidget {
+  const _HistoryActionIconButton({
+    required this.tooltip,
+    required this.icon,
+    required this.active,
+    required this.onTap,
+    this.showBadge = false,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final bool active;
+  final bool showBadge;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.vaultaColors;
+    const royalBlue = Color(0xFF2563EB);
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: active ? royalBlue : colors.surface,
+        borderRadius: BorderRadius.circular(VaultaRadii.pill),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(VaultaRadii.pill),
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 160),
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(VaultaRadii.pill),
+              border: Border.all(
+                color: active
+                    ? royalBlue
+                    : colors.glassBorder.withValues(alpha: 0.75),
+              ),
+            ),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Icon(
+                  icon,
+                  size: 20,
+                  color: active ? Colors.white : colors.textPrimary,
+                ),
+                if (showBadge)
+                  Positioned(
+                    top: 9,
+                    right: 9,
+                    child: Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        color: active ? Colors.white : royalBlue,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
     );

@@ -14,6 +14,7 @@ import '../../domain/entities/transaction_record.dart';
 import '../transactions/add_transaction_screen.dart';
 import '../transactions/transaction_detail_screen.dart';
 import '../widgets/glass_card.dart';
+import '../widgets/segmented_pill_track.dart';
 import '../widgets/vaulta_toast.dart';
 import 'add_edit_account_screen.dart';
 
@@ -362,25 +363,16 @@ class _AccountDetailScreenState extends ConsumerState<AccountDetailScreen> {
                   ],
                 ),
                 const SizedBox(height: 10),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      for (final f in _AccountTxFilter.values) ...[
-                        ChoiceChip(
-                          label: Text(switch (f) {
-                            _AccountTxFilter.all => 'All',
-                            _AccountTxFilter.income => 'Income',
-                            _AccountTxFilter.expense => 'Expense',
-                            _AccountTxFilter.transfer => 'Transfers',
-                          }),
-                          selected: _filter == f,
-                          onSelected: (_) => setState(() => _filter = f),
-                        ),
-                        const SizedBox(width: 8),
-                      ],
-                    ],
-                  ),
+                SegmentedPillTrack<_AccountTxFilter>(
+                  values: _AccountTxFilter.values,
+                  selected: _filter,
+                  labelOf: (f) => switch (f) {
+                    _AccountTxFilter.all => 'All',
+                    _AccountTxFilter.income => 'Income',
+                    _AccountTxFilter.expense => 'Expense',
+                    _AccountTxFilter.transfer => 'Transfers',
+                  },
+                  onChanged: (f) => setState(() => _filter = f),
                 ),
                 const SizedBox(height: 12),
 
