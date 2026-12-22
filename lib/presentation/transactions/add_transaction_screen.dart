@@ -17,6 +17,7 @@ import '../../core/router/vaulta_page_route.dart';
 import '../../core/theme/vaulta_theme.dart';
 import '../../core/theme/vaulta_tokens.dart';
 import '../../core/utils/money.dart';
+import '../../data/services/currency_service.dart';
 import '../../data/services/gemini_advisor_service.dart';
 import '../../domain/entities/account.dart';
 import '../../domain/entities/category.dart';
@@ -35,6 +36,7 @@ class AddTransactionScreen extends ConsumerStatefulWidget {
   const AddTransactionScreen({
     super.key,
     this.initialType = TransactionType.expense,
+    this.initialCategoryId,
     this.existingTransaction,
     this.existingTagIds = const [],
     this.initialReceiptFile,
@@ -42,6 +44,7 @@ class AddTransactionScreen extends ConsumerStatefulWidget {
   });
 
   final TransactionType initialType;
+  final String? initialCategoryId;
   final TransactionRecord? existingTransaction;
   final List<String> existingTagIds;
   final File? initialReceiptFile;
@@ -109,15 +112,16 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
       _type = TransactionType.transfer;
     }
     if (existing != null) {
-      final whole = existing.amountMinor ~/ 100;
-      final frac = existing.amountMinor % 100;
+      final displayMinor = Money.toDisplayMinor(existing.amountMinor);
+      final whole = displayMinor ~/ 100;
+      final frac = displayMinor % 100;
       _amountText = frac == 0
           ? '$whole'
           : '$whole.${frac.toString().padLeft(2, '0')}';
     }
     _accountId = existing?.accountId;
     _destinationAccountId = existing?.destinationAccountId;
-    _categoryId = existing?.categoryId;
+    _categoryId = existing?.categoryId ?? widget.initialCategoryId;
     _selectedDate = existing?.transactionAt ?? DateTime.now();
     _noteCtrl = TextEditingController(text: existing?.description ?? '');
     _extraNotesCtrl = TextEditingController(text: existing?.notes ?? '');
@@ -410,7 +414,12 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
         _type == TransactionType.transfer ? _transferAmountCtrl.text : _amountText;
     int amountMinor;
     try {
-      amountMinor = Money.parseToMinor(rawAmount);
+      amountMinor = Money.toBaseMinor(
+        Money.parseToMinor(
+          rawAmount,
+          decimalDigits: Money.displayDecimalDigits,
+        ),
+      );
     } catch (_) {
       _showError('Enter a valid amount');
       return;
@@ -620,6 +629,195 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
         _categoryId = null;
       }
     });
+  }
+
+  Future<void> _openFxConvertDialog() async {
+    final amtCtrl = TextEditingController(
+      text: _amountText == '0' ? '10' : _amountText,
+    );
+    var fromCode = ref.read(defaultCurrencyProvider);
+    if (fromCode == 'INR') fromCode = 'USD';
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      barrierColor: Colors.black54,
+      builder: (ctx) => Consumer(
+        builder: (ctx, ref, _) {
+          final colors = ctx.vaultaColors;
+          final fx = ref.watch(fxRatesProvider);
+          const royalBlue = Color(0xFF2563EB);
+          return StatefulBuilder(
+            builder: (ctx, setSheetState) {
+              final raw = double.tryParse(amtCtrl.text.trim()) ?? 0.0;
+              final rate = CurrencyService.rateBetween(
+                fromCode,
+                'INR',
+                fx.ratesFromInr,
+              );
+              final inrValue = raw * rate;
+              final srcInfo = CurrencyService.infoFor(fromCode);
+
+              return SafeArea(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    14,
+                    0,
+                    14,
+                    MediaQuery.of(ctx).viewInsets.bottom + 14,
+                  ),
+                  child: GlassCard(
+                    elevated: true,
+                    borderRadius: VaultaRadii.sheet,
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Center(
+                          child: Container(
+                            width: 40,
+                            height: 4,
+                            margin: const EdgeInsets.only(bottom: 14),
+                            decoration: BoxDecoration(
+                              color:
+                                  colors.textSecondary.withValues(alpha: 0.35),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        ),
+                        Text(
+                          'Live FX Conversion',
+                          style: Theme.of(ctx).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          fx.isLive
+                              ? '1 $fromCode = ₹${rate.toStringAsFixed(2)} (Live)'
+                              : '1 $fromCode = ₹${rate.toStringAsFixed(2)} (Offline)',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: amtCtrl,
+                                autofocus: true,
+                                keyboardType:
+                                    const TextInputType.numberWithOptions(
+                                  decimal: true,
+                                ),
+                                onChanged: (_) => setSheetState(() {}),
+                                decoration: InputDecoration(
+                                  hintText: 'Amount in $fromCode',
+                                  prefixText: '${srcInfo.symbol} ',
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Container(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 10),
+                              decoration: BoxDecoration(
+                                color: colors.surface,
+                                borderRadius: BorderRadius.circular(14),
+                                border: Border.all(color: colors.glassBorder),
+                              ),
+                              child: DropdownButton<String>(
+                                value: fromCode,
+                                underline: const SizedBox.shrink(),
+                                items: [
+                                  for (final c in CurrencyService.supported
+                                      .where((c) => c.code != 'INR'))
+                                    DropdownMenuItem(
+                                      value: c.code,
+                                      child: Text('${c.code} (${c.symbol})'),
+                                    ),
+                                ],
+                                onChanged: (v) {
+                                  if (v != null) {
+                                    setSheetState(() => fromCode = v);
+                                  }
+                                },
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: royalBlue.withValues(alpha: 0.08),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Text(
+                                'Converted Amount',
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: colors.textSecondary,
+                                ),
+                              ),
+                              Text(
+                                '₹${inrValue.toStringAsFixed(2)}',
+                                style: const TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
+                                  color: royalBlue,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: royalBlue,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            shape: RoundedRectangleBorder(
+                              borderRadius:
+                                  BorderRadius.circular(VaultaRadii.pill),
+                            ),
+                          ),
+                          onPressed: () {
+                            if (inrValue > 0) {
+                              setState(() {
+                                _amountText = inrValue.toStringAsFixed(2);
+                                if (_noteCtrl.text.trim().isEmpty) {
+                                  _noteCtrl.text =
+                                      '${srcInfo.symbol}${raw.toStringAsFixed(srcInfo.decimalDigits)} $fromCode @ ${rate.toStringAsFixed(2)}';
+                                }
+                              });
+                              _detailsRevision.value++;
+                            }
+                            Navigator.of(ctx).pop();
+                          },
+                          child: const Text('Apply Converted Amount'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
+    Future<void>.delayed(
+      const Duration(milliseconds: 400),
+      amtCtrl.dispose,
+    );
   }
 
   Future<void> _openMoreDetailsSheet(List<TagEntity> tags) async {
@@ -1007,38 +1205,79 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
           child: Center(
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Text.rich(
-                  TextSpan(
-                    children: [
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Text.rich(
                       TextSpan(
-                        text: '₹$_amountText',
-                        style: Theme.of(context)
-                            .textTheme
-                            .headlineLarge
-                            ?.copyWith(
-                              fontSize: 68,
-                              fontWeight: FontWeight.w700,
+                        children: [
+                          TextSpan(
+                            text: '${Money.displaySymbol}$_amountText',
+                            style: Theme.of(context)
+                                .textTheme
+                                .headlineLarge
+                                ?.copyWith(
+                                  fontSize: 68,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          ),
+                          if (!_amountText.contains('.'))
+                            TextSpan(
+                              text: '.00',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .headlineLarge
+                                  ?.copyWith(
+                                    fontSize: 38,
+                                    fontWeight: FontWeight.w600,
+                                    color: colors.textSecondary
+                                        .withValues(alpha: 0.55),
+                                  ),
                             ),
+                        ],
                       ),
-                      if (!_amountText.contains('.'))
-                        TextSpan(
-                          text: '.00',
-                          style: Theme.of(context)
-                              .textTheme
-                              .headlineLarge
-                              ?.copyWith(
-                                fontSize: 38,
-                                fontWeight: FontWeight.w600,
-                                color: colors.textSecondary
-                                    .withValues(alpha: 0.55),
-                              ),
-                        ),
-                    ],
+                      textAlign: TextAlign.center,
+                    ),
                   ),
-                  textAlign: TextAlign.center,
-                ),
+                  const SizedBox(height: 2),
+                  GestureDetector(
+                    onTap: _openFxConvertDialog,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.primaryAccent.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                        border: Border.all(
+                          color: colors.primaryAccent.withValues(alpha: 0.25),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.currency_exchange_rounded,
+                            size: 13,
+                            color: colors.primaryAccent,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            'FX Convert',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                              color: colors.primaryAccent,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -1479,9 +1718,9 @@ class _AddTransactionScreenState extends ConsumerState<AddTransactionScreen>
             controller: _transferAmountCtrl,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             style: Theme.of(context).textTheme.headlineMedium,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               labelText: 'Amount',
-              prefixText: '₹ ',
+              prefixText: '${Money.displaySymbol} ',
               border: InputBorder.none,
             ),
           ),
@@ -3613,7 +3852,7 @@ class _MoreDetailsBottomSheet extends StatelessWidget {
                           decoration: InputDecoration(
                             labelText: 'Amount owed to you',
                             hintText: 'e.g. 250',
-                            prefixText: '₹ ',
+                            prefixText: '${Money.displaySymbol} ',
                             isDense: true,
                             contentPadding: const EdgeInsets.symmetric(
                               horizontal: 10,

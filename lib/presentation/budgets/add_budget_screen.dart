@@ -193,14 +193,20 @@ class _AddBudgetScreenState extends ConsumerState<AddBudgetScreen> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _saving = true);
     try {
-      final amountMinor = Money.parseToMinor(_amountCtrl.text.trim());
+      final amountMinor = Money.toBaseMinor(
+        Money.parseToMinor(_amountCtrl.text.trim()),
+      );
       int? dailyTargetMinor;
       if (_dailyTargetCtrl.text.trim().isNotEmpty) {
-        dailyTargetMinor = Money.parseToMinor(_dailyTargetCtrl.text.trim());
+        dailyTargetMinor = Money.toBaseMinor(
+          Money.parseToMinor(_dailyTargetCtrl.text.trim()),
+        );
       }
       int? capMinor;
       if (_rollover && _capCtrl.text.trim().isNotEmpty) {
-        capMinor = Money.parseToMinor(_capCtrl.text.trim());
+        capMinor = Money.toBaseMinor(
+          Money.parseToMinor(_capCtrl.text.trim()),
+        );
       }
       final selectedCats = _selectedCategoryIds.toList();
       final scope = BudgetScopeConfig(
@@ -369,7 +375,7 @@ class _AddBudgetScreenState extends ConsumerState<AddBudgetScreen> {
                           textBaseline: TextBaseline.alphabetic,
                           children: [
                             Text(
-                              '₹ ',
+                              '${Money.displaySymbol} ',
                               style: TextStyle(
                                 color: Colors.white.withValues(alpha: 0.92),
                                 fontSize: 30,
@@ -466,7 +472,7 @@ class _AddBudgetScreenState extends ConsumerState<AddBudgetScreen> {
                                   BorderRadius.circular(VaultaRadii.pill),
                             ),
                             child: Text(
-                              '₹$preset',
+                              '${Money.displaySymbol}$preset',
                               style: TextStyle(
                                 fontSize: 13.5,
                                 fontWeight: FontWeight.w700,
@@ -645,12 +651,13 @@ class _AddBudgetScreenState extends ConsumerState<AddBudgetScreen> {
                                         controller: _dailyTargetCtrl,
                                         keyboardType: const TextInputType
                                             .numberWithOptions(decimal: true),
-                                        decoration: const InputDecoration(
+                                        decoration: InputDecoration(
                                           labelText:
                                               'Daily limit target (optional)',
                                           hintText: 'Auto-calculated if empty',
-                                          prefixText: '₹ ',
-                                          prefixIcon: Icon(Icons.today_rounded),
+                                          prefixText: '${Money.displaySymbol} ',
+                                          prefixIcon:
+                                              const Icon(Icons.today_rounded),
                                         ),
                                         validator: (v) {
                                           final trimmed = (v ?? '').trim();
@@ -780,10 +787,10 @@ class _AddBudgetScreenState extends ConsumerState<AddBudgetScreen> {
                                         controller: _capCtrl,
                                         keyboardType: const TextInputType
                                             .numberWithOptions(decimal: true),
-                                        decoration: const InputDecoration(
+                                        decoration: InputDecoration(
                                           labelText:
                                               'Max Rollover Cap (optional)',
-                                          prefixText: '₹ ',
+                                          prefixText: '${Money.displaySymbol} ',
                                         ),
                                       ),
                                     ],

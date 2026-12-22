@@ -1,9 +1,11 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import '../../core/providers/app_providers.dart';
 import '../../core/utils/money.dart';
 
 /// Displays formatted currency with tabular numerals and optionally
 /// de-emphasizes the `.00` decimal portion for high-end banking readability.
-class MoneyText extends StatelessWidget {
+class MoneyText extends ConsumerWidget {
   const MoneyText({
     super.key,
     required this.minorUnits,
@@ -20,7 +22,9 @@ class MoneyText extends StatelessWidget {
   final bool masked;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(defaultCurrencyProvider);
+    ref.watch(fxRatesProvider);
     final baseStyle = (style ?? const TextStyle()).copyWith(
       fontFeatures: const [FontFeature.tabularFigures()],
     );

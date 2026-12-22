@@ -25,12 +25,17 @@ import '../../domain/entities/tag.dart';
 import '../../domain/entities/transaction_record.dart';
 import '../../domain/usecases/budget_calculator.dart';
 import '../budgets/budgets_screen.dart';
+import '../insights/insights_screen.dart';
+import '../insights/monthly_recap_screen.dart';
 import '../profile/user_profile_screen.dart';
 import '../recurring/recurring_screen.dart';
 import '../settings/manage_categories_tags_screen.dart';
 import '../settings/settings_screen.dart';
+import '../splits/split_management_screen.dart';
 import '../transactions/add_transaction_screen.dart';
+import '../wallets/net_worth_screen.dart';
 import '../wallets/wallets_screen.dart';
+import '../widgets/currency_fx_sheet.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/vaulta_markdown_text.dart';
 import '../widgets/vaulta_toast.dart';
@@ -1787,9 +1792,11 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
         VaultaToast.show(context, 'Removed saved Groq key.');
       }
     }
-    openRouterKeyController.dispose();
-    groqKeyController.dispose();
-    customModelController.dispose();
+    Future<void>.delayed(const Duration(milliseconds: 400), () {
+      openRouterKeyController.dispose();
+      groqKeyController.dispose();
+      customModelController.dispose();
+    });
   }
 
   @override
@@ -2340,11 +2347,33 @@ class _VaultaAiScreenState extends ConsumerState<VaultaAiScreen>
         );
       case 'wallets':
         Navigator.of(context).push(
-          VaultaPageRoute(builder: (_) => const WalletsScreen()),
+          VaultaPageRoute(
+            builder: (_) => const _StandaloneTabPage(child: WalletsScreen()),
+          ),
         );
       case 'budgets':
         Navigator.of(context).push(
-          VaultaPageRoute(builder: (_) => const BudgetsScreen()),
+          VaultaPageRoute(
+            builder: (_) => const _StandaloneTabPage(child: BudgetsScreen()),
+          ),
+        );
+      case 'live_fx':
+        showCurrencySheet(context, initialTab: 1);
+      case 'net_worth':
+        Navigator.of(context).push(
+          VaultaPageRoute(builder: (_) => const NetWorthScreen()),
+        );
+      case 'insights':
+        Navigator.of(context).push(
+          VaultaPageRoute(builder: (_) => const InsightsScreen()),
+        );
+      case 'monthly_recap':
+        Navigator.of(context).push(
+          VaultaPageRoute(builder: (_) => const MonthlyRecapScreen()),
+        );
+      case 'splits':
+        Navigator.of(context).push(
+          VaultaPageRoute(builder: (_) => const SplitManagementScreen()),
         );
       case 'recurring':
         Navigator.of(context).push(
@@ -2580,6 +2609,14 @@ class _EditorialAssistantMessage extends StatelessWidget {
     ),
     'wallets': (label: 'Open Wallets', icon: Icons.account_balance_wallet_outlined),
     'budgets': (label: 'Open Budgets', icon: Icons.pie_chart_outline_rounded),
+    'live_fx': (label: 'Live FX Rates', icon: Icons.currency_exchange_rounded),
+    'net_worth': (label: 'Net Worth Hub', icon: Icons.trending_up_rounded),
+    'insights': (label: 'Reports & Insights', icon: Icons.bar_chart_rounded),
+    'monthly_recap': (
+      label: 'Monthly Recap',
+      icon: Icons.auto_awesome_mosaic_outlined,
+    ),
+    'splits': (label: 'Split Expenses', icon: Icons.call_split_rounded),
     'recurring': (label: 'Salary & Bills', icon: Icons.event_repeat_rounded),
     'ai_settings': (label: 'Change AI Model', icon: Icons.tune_rounded),
     'settings': (label: 'Settings & Privacy', icon: Icons.settings_outlined),
@@ -4057,6 +4094,27 @@ class _VaultaSmartRadar extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _StandaloneTabPage extends StatelessWidget {
+  const _StandaloneTabPage({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        toolbarHeight: 44,
+      ),
+      body: SafeArea(
+        top: false,
+        child: child,
       ),
     );
   }

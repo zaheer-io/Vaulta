@@ -9,6 +9,7 @@
     <application
         android:label="Vaulta"
         android:name="${applicationName}"
+        android:allowBackup="false"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"
@@ -31,6 +32,9 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
@@ -49,6 +53,39 @@
                 <action android:name="android.intent.action.QUICKBOOT_POWERON" />
                 <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>
             </intent-filter>
+        </receiver>
+        <receiver
+            android:name=".VaultaQuickAddWidgetProvider"
+            android:exported="true"
+            android:label="Vaulta Quick Add">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/vaulta_quick_add_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".VaultaBalanceWidgetProvider"
+            android:exported="true"
+            android:label="Vaulta Balance &amp; Spend">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/vaulta_balance_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".VaultaMiniWidgetProvider"
+            android:exported="true"
+            android:label="Vaulta Mini Bar">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/vaulta_mini_widget_info" />
         </receiver>
     </application>
     <!-- Required to query activities that can process text, see:

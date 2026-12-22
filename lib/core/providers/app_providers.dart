@@ -12,6 +12,7 @@ import '../../data/repositories/wallet_repository.dart';
 import '../../data/services/app_version_service.dart';
 import '../../data/services/cloud_auth_service.dart';
 import '../../data/services/cloud_sync_service.dart';
+import '../../data/services/currency_service.dart';
 import '../../data/services/gemini_advisor_service.dart';
 import '../../data/services/notification_service.dart';
 import '../../data/services/receipt_storage_service.dart';
@@ -267,6 +268,8 @@ class PrivacyHideBalancesNotifier extends Notifier<bool> {
   bool build() => false;
 
   void toggle() => state = !state;
+
+  void set(bool value) => state = value;
 }
 
 final privacyHideBalancesProvider =
@@ -446,4 +449,55 @@ class LastCloudSyncNotifier extends Notifier<DateTime?> {
 final lastCloudSyncProvider =
     NotifierProvider<LastCloudSyncNotifier, DateTime?>(
   LastCloudSyncNotifier.new,
+);
+
+final currencyServiceProvider = Provider<CurrencyService>((ref) {
+  return CurrencyService(ref.watch(appDatabaseProvider));
+});
+
+class DefaultCurrencyNotifier extends Notifier<String> {
+  @override
+  String build() {
+    Future.microtask(ensureLoaded);
+    return 'INR';
+  }
+
+  Future<void> ensureLoaded() async {
+    final code = await ref.read(currencyServiceProvider).loadDefaultCurrency();
+    if (state != code) state = code;
+  }
+
+  Future<void> setCurrency(String code) async {
+    final upper = code.toUpperCase();
+    state = upper;
+    await ref.read(currencyServiceProvider).saveDefaultCurrency(upper);
+  }
+}
+
+final defaultCurrencyProvider =
+    NotifierProvider<DefaultCurrencyNotifier, String>(
+  DefaultCurrencyNotifier.new,
+);
+
+class FxRatesNotifier extends Notifier<FxRatesSnapshot> {
+  @override
+  FxRatesSnapshot build() {
+    Future.microtask(() => refresh());
+    return FxRatesSnapshot(
+      ratesFromInr: CurrencyService.fallbackRatesFromInr(),
+      updatedAt: DateTime.now(),
+      isLive: false,
+    );
+  }
+
+  Future<void> refresh({bool force = false}) async {
+    final snap = await ref
+        .read(currencyServiceProvider)
+        .loadRates(forceRefresh: force);
+    state = snap;
+  }
+}
+
+final fxRatesProvider = NotifierProvider<FxRatesNotifier, FxRatesSnapshot>(
+  FxRatesNotifier.new,
 );

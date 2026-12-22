@@ -23,15 +23,7 @@ class VaultaTheme {
 
     const tabular = [FontFeature.tabularFigures()];
     final isDark = brightness == Brightness.dark;
-    final textShadow = isDark
-        ? [
-            Shadow(
-              color: Colors.black.withValues(alpha: 0.45),
-              blurRadius: 6,
-              offset: const Offset(0, 1),
-            ),
-          ]
-        : null;
+    const List<Shadow>? textShadow = null;
 
     return ThemeData(
       useMaterial3: true,

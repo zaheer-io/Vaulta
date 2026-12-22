@@ -171,7 +171,9 @@ class _AddEditRecurringScreenState
     if (!_formKey.currentState!.validate() || accounts.isEmpty) return;
     setState(() => _saving = true);
     try {
-      final amountMinor = Money.parseToMinor(_amountCtrl.text.trim());
+      final amountMinor = Money.toBaseMinor(
+        Money.parseToMinor(_amountCtrl.text.trim()),
+      );
       final accId = _accountId ?? accounts.first.id;
       final repo = ref.read(recurringRepositoryProvider);
       final isIncome = _kind == ScheduleKind.income;
@@ -426,7 +428,7 @@ class _AddEditRecurringScreenState
                           textBaseline: TextBaseline.alphabetic,
                           children: [
                             Text(
-                              '₹ ',
+                              '${Money.displaySymbol} ',
                               style: TextStyle(
                                 color: Colors.white.withValues(alpha: 0.92),
                                 fontSize: 30,

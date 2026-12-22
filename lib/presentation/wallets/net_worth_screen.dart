@@ -443,10 +443,10 @@ class _NetWorthScreenState extends ConsumerState<NetWorthScreen> {
                             keyboardType: const TextInputType.numberWithOptions(
                               decimal: true,
                             ),
-                            decoration: const InputDecoration(
+                            decoration: InputDecoration(
                               labelText: 'Current Value',
-                              prefixText: '₹ ',
-                              border: OutlineInputBorder(),
+                              prefixText: '${Money.displaySymbol} ',
+                              border: const OutlineInputBorder(),
                             ),
                           ),
                         ),
@@ -524,10 +524,12 @@ class _NetWorthScreenState extends ConsumerState<NetWorthScreen> {
           );
       setState(() => _tabKind = kind);
     }
-    nameCtrl.dispose();
-    valueCtrl.dispose();
-    rateCtrl.dispose();
-    notesCtrl.dispose();
+    Future<void>.delayed(const Duration(milliseconds: 400), () {
+      nameCtrl.dispose();
+      valueCtrl.dispose();
+      rateCtrl.dispose();
+      notesCtrl.dispose();
+    });
   }
 }
 

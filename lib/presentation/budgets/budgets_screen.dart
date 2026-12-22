@@ -18,6 +18,7 @@ import '../../domain/entities/transaction_record.dart';
 import '../../domain/usecases/budget_calculator.dart';
 import '../transactions/transaction_detail_screen.dart';
 import '../widgets/glass_card.dart';
+import '../widgets/segmented_pill_track.dart';
 import '../widgets/vaulta_popup_menu.dart';
 import '../widgets/vaulta_toast.dart';
 import 'add_budget_screen.dart';
@@ -585,7 +586,7 @@ class _ZeroBasedSplitSheetState extends ConsumerState<_ZeroBasedSplitSheet> {
               decoration: InputDecoration(
                 labelText: 'Monthly Income (INR)',
                 hintText: 'e.g. 50000',
-                prefixText: '₹ ',
+                prefixText: '${Money.displaySymbol} ',
                 prefixIcon: const Icon(Icons.currency_rupee_rounded),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(VaultaRadii.input),
@@ -2106,41 +2107,22 @@ class _BudgetDetailPageState extends ConsumerState<_BudgetDetailPage> {
               ],
             ),
             const SizedBox(height: 10),
-            GlassCard(
-              padding: const EdgeInsets.all(4),
-              borderRadius: VaultaRadii.pill,
-              child: Row(
-                children: [
-                  _PeriodPill(
-                    label: currentLabel,
-                    selected: _periodFilter == _BudgetTxPeriodFilter.current,
-                    accent: colors.primaryAccent,
-                    onTap: () => setState(() {
-                      _periodFilter = _BudgetTxPeriodFilter.current;
-                      _filterBySelectedDay = false;
-                    }),
-                  ),
-                  if (prevRange != null)
-                    _PeriodPill(
-                      label: previousLabel,
-                      selected: _periodFilter == _BudgetTxPeriodFilter.previous,
-                      accent: colors.primaryAccent,
-                      onTap: () => setState(() {
-                        _periodFilter = _BudgetTxPeriodFilter.previous;
-                        _filterBySelectedDay = false;
-                      }),
-                    ),
-                  _PeriodPill(
-                    label: 'All Time',
-                    selected: _periodFilter == _BudgetTxPeriodFilter.all,
-                    accent: colors.primaryAccent,
-                    onTap: () => setState(() {
-                      _periodFilter = _BudgetTxPeriodFilter.all;
-                      _filterBySelectedDay = false;
-                    }),
-                  ),
-                ],
-              ),
+            SegmentedPillTrack<_BudgetTxPeriodFilter>(
+              values: [
+                _BudgetTxPeriodFilter.current,
+                if (prevRange != null) _BudgetTxPeriodFilter.previous,
+                _BudgetTxPeriodFilter.all,
+              ],
+              selected: _periodFilter,
+              labelOf: (f) => switch (f) {
+                _BudgetTxPeriodFilter.current => currentLabel,
+                _BudgetTxPeriodFilter.previous => previousLabel,
+                _BudgetTxPeriodFilter.all => 'All Time',
+              },
+              onChanged: (f) => setState(() {
+                _periodFilter = f;
+                _filterBySelectedDay = false;
+              }),
             ),
             const SizedBox(height: 12),
             if (matchingTxs.isEmpty)
@@ -2220,49 +2202,6 @@ class _BudgetDetailPageState extends ConsumerState<_BudgetDetailPage> {
                 ),
               ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _PeriodPill extends StatelessWidget {
-  const _PeriodPill({
-    required this.label,
-    required this.selected,
-    required this.accent,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final Color accent;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.vaultaColors;
-    return Expanded(
-      child: GestureDetector(
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 200),
-          padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
-          decoration: BoxDecoration(
-            color: selected ? accent : Colors.transparent,
-            borderRadius: BorderRadius.circular(VaultaRadii.pill),
-          ),
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-              color: selected ? Colors.white : colors.textSecondary,
-            ),
-          ),
         ),
       ),
     );

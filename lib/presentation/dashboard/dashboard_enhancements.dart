@@ -661,7 +661,7 @@ class SavingsGoalsSection extends ConsumerWidget {
                           ),
                           decoration: InputDecoration(
                             labelText: 'Target',
-                            prefixText: '₹ ',
+                            prefixText: '${Money.displaySymbol} ',
                             filled: true,
                             fillColor: fieldBg,
                             border: OutlineInputBorder(
@@ -685,7 +685,7 @@ class SavingsGoalsSection extends ConsumerWidget {
                           ),
                           decoration: InputDecoration(
                             labelText: 'Saved So Far',
-                            prefixText: '₹ ',
+                            prefixText: '${Money.displaySymbol} ',
                             filled: true,
                             fillColor: fieldBg,
                             border: OutlineInputBorder(
@@ -1007,7 +1007,7 @@ class SavingsGoalsSection extends ConsumerWidget {
                   ),
                   decoration: InputDecoration(
                     labelText: 'Contribution Amount',
-                    prefixText: '₹ ',
+                    prefixText: '${Money.displaySymbol} ',
                     filled: true,
                     fillColor: fieldBg,
                     border: OutlineInputBorder(

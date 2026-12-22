@@ -37,7 +37,38 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1500));
     await tester.pumpAndSettle();
 
-    expect(find.text('Start Using Vaulta'), findsOneWidget);
+    expect(find.text('Smart tracking.\nZero clutter.'), findsOneWidget);
+    expect(find.text('Start Quick Setup →'), findsOneWidget);
+    expect(find.text('Restore ZIP / Cloud Backup'), findsOneWidget);
+
+    // Walk through Steps 1 -> 5
+    await tester.tap(find.text('Start Quick Setup →'));
+    await tester.pumpAndSettle();
+    expect(find.text('What should we call you?'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).first, 'Zaheer');
+    await tester.pump();
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(find.text('Where does your money live?'), findsOneWidget);
+    expect(find.text('Create 2 Wallets →'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).at(0), '5000');
+    await tester.enterText(find.byType(TextField).at(1), '1000');
+    await tester.pump();
+    await tester.tap(find.text('Create 2 Wallets →'));
+    await tester.pumpAndSettle();
+    expect(find.text('Set your monthly rhythm'), findsOneWidget);
+
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(find.text('Power up your workflow'), findsOneWidget);
+
+    await tester.tap(find.text('Continue'));
+    await tester.pumpAndSettle();
+    expect(find.text('Your Vaulta is ready!'), findsOneWidget);
+    expect(find.text('Pin Widget to Home Screen'), findsOneWidget);
+    expect(find.text('Log My First Expense'), findsOneWidget);
   });
 
   testWidgets(
@@ -264,7 +295,7 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 1500));
     await tester.pumpAndSettle();
-    expect(find.text('Start Using Vaulta'), findsOneWidget);
+    expect(find.text('Start Quick Setup →'), findsOneWidget);
   });
 }
 

@@ -516,9 +516,9 @@ class _RecurringScreenState extends ConsumerState<RecurringScreen> {
         content: TextField(
           controller: amountCtrl,
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
             labelText: 'Actual Received Amount',
-            prefixText: '₹ ',
+            prefixText: '${Money.displaySymbol} ',
           ),
         ),
         actions: [

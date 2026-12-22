@@ -28,6 +28,21 @@ void main() {
       expect(Money.safePercentage(500, -100), 0.0);
       expect(Money.safePercentage(250, 1000), 25.0);
     });
+
+    test('configureDisplay converts base INR minor units and round-trips input',
+        () {
+      addTearDown(Money.resetDisplay);
+      Money.configureDisplay(
+        currencyCode: 'USD',
+        symbol: '\$',
+        decimalDigits: 2,
+        inrToDisplayRate: 0.012, // 1 INR = $0.012 (₹1000 = $12.00)
+      );
+      expect(Money.displaySymbol, '\$');
+      expect(Money.format(100000), '\$12.00');
+      expect(Money.masked(), '\$•••••');
+      expect(Money.toBaseMinor(1200), 100000);
+    });
   });
 }
 

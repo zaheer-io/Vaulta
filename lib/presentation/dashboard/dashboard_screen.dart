@@ -22,6 +22,7 @@ import '../profile/user_profile_screen.dart';
 import '../transactions/add_transaction_screen.dart';
 import '../transactions/transaction_detail_screen.dart';
 import '../wallets/add_edit_account_screen.dart';
+import '../widgets/currency_fx_sheet.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/money_text.dart';
 import 'dashboard_enhancements.dart';
@@ -281,13 +282,17 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
               children: [
                 Row(
                   children: [
-                    Text(
-                      'Total Balance',
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            color: Colors.white.withValues(alpha: 0.88),
-                          ),
+                    Expanded(
+                      child: Text(
+                        'Total Balance',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                              color: Colors.white.withValues(alpha: 0.88),
+                            ),
+                      ),
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
@@ -332,6 +337,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                     ),
                     const SizedBox(width: 4),
                     IconButton(
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 32,
+                        minHeight: 32,
+                      ),
                       visualDensity: VisualDensity.compact,
                       onPressed: () =>
                           ref.read(privacyHideBalancesProvider.notifier).toggle(),
@@ -606,6 +616,76 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen>
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 10),
+              GlassCard(
+                onTap: () => showCurrencySheet(context, initialTab: 1),
+                level: GlassSurfaceLevel.standard,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: colors.primaryAccent.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                      child: Icon(
+                        Icons.currency_exchange_rounded,
+                        color: colors.primaryAccent,
+                        size: 19,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Live FX & Currency',
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleSmall
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          Text(
+                            'Live exchange rates & two-way converter (${Money.displayCode})',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colors.primaryAccent.withValues(alpha: 0.10),
+                        borderRadius: BorderRadius.circular(VaultaRadii.pill),
+                      ),
+                      child: Text(
+                        Money.displaySymbol,
+                        style: TextStyle(
+                          color: colors.primaryAccent,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: colors.textSecondary,
+                      size: 18,
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -1245,18 +1325,18 @@ class _IncomeExpenseBarChart extends StatelessWidget {
               getTitlesWidget: (value, meta) {
                 if (value == 0) {
                   return Text(
-                    '₹0',
+                    '${Money.displaySymbol}0',
                     style: TextStyle(fontSize: 10, color: labelColor),
                   );
                 }
                 if (value >= 1000) {
                   return Text(
-                    '₹${(value / 1000).toStringAsFixed(value % 1000 == 0 ? 0 : 1)}k',
+                    '${Money.displaySymbol}${(value / 1000).toStringAsFixed(value % 1000 == 0 ? 0 : 1)}k',
                     style: TextStyle(fontSize: 10, color: labelColor),
                   );
                 }
                 return Text(
-                  '₹${value.toInt()}',
+                  '${Money.displaySymbol}${value.toInt()}',
                   style: TextStyle(fontSize: 10, color: labelColor),
                 );
               },

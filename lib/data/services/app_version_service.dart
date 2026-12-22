@@ -35,11 +35,11 @@ class AppVersionService {
     String? manifestUrl,
     HttpClient Function()? httpClientFactory,
   })  : _resolvedBuildNumber = currentBuildNumber ??
-            const int.fromEnvironment('APP_BUILD_NUMBER', defaultValue: 7),
+            const int.fromEnvironment('APP_BUILD_NUMBER', defaultValue: 9),
         _resolvedVersionName = currentVersionName ??
             const String.fromEnvironment(
               'APP_VERSION_NAME',
-              defaultValue: '1.0.6',
+              defaultValue: '1.0.8',
             ),
         _manifestUrl = manifestUrl ??
             const String.fromEnvironment(

@@ -18,14 +18,12 @@ class TigrisStorageService {
   })  : _accessKey = accessKey ??
             const String.fromEnvironment(
               'TIGRIS_ACCESS_KEY',
-              defaultValue:
-                  'tid_bgqfiLGYJzURtZQWhooDHiGLOGvKSDtoFGIaKxpymNSehsd_aV',
+              defaultValue: '',
             ),
         _secretKey = secretKey ??
             const String.fromEnvironment(
               'TIGRIS_SECRET_KEY',
-              defaultValue:
-                  'tsec_1y7KW412+Ag_twXhqlBTcpAcnPGNy-rXxi4vu2hS6nQEbnpZMjSmIxCpx55UA61pc5pYxv',
+              defaultValue: '',
             ),
         _endpoint = endpoint ??
             const String.fromEnvironment(

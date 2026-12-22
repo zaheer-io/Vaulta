@@ -52,3 +52,5 @@ IconKitchen-Output*/
 *.jks
 *.keystore
 key.properties
+secret.json
+secrets.json

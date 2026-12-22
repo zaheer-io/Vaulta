@@ -15,6 +15,7 @@ import '../../core/router/vaulta_page_route.dart';
 import '../../core/theme/vaulta_theme.dart';
 import '../../core/theme/vaulta_tokens.dart';
 import '../../data/services/backup_service.dart';
+import '../../data/services/currency_service.dart';
 import '../../data/services/portability_service.dart';
 import '../../domain/entities/account.dart';
 import '../../domain/entities/budget.dart';
@@ -27,6 +28,7 @@ import '../profile/user_profile_screen.dart';
 import '../splash/splash_screen.dart';
 import 'manage_categories_tags_screen.dart';
 import '../widgets/app_update_dialog.dart';
+import '../widgets/currency_fx_sheet.dart';
 import '../widgets/glass_card.dart';
 import '../widgets/vaulta_logo.dart';
 import '../widgets/vaulta_toast.dart';
@@ -531,15 +533,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                   ),
                   _SettingsRowDivider(colors: colors),
-                  _SettingsMenuRow(
-                    icon: Icons.currency_rupee_rounded,
-                    iconColor: const Color(0xFF475569),
-                    title: 'Default Currency',
-                    trailing: const _TrailingValuePill(label: 'INR (₹)'),
-                    onTap: () => VaultaToast.info(
-                      context,
-                      'Default currency is INR (₹).',
-                    ),
+                  Builder(
+                    builder: (ctx) {
+                      final curCode = ref.watch(defaultCurrencyProvider);
+                      final curInfo = CurrencyService.infoFor(curCode);
+                      return _SettingsMenuRow(
+                        icon: Icons.currency_exchange_rounded,
+                        iconColor: const Color(0xFF0EA5E9),
+                        title: 'Currency',
+                        subtitle: 'Primary display currency',
+                        trailing: _TrailingValuePill(
+                          label: '${curInfo.code} (${curInfo.symbol})',
+                        ),
+                        onTap: () => showCurrencySheet(context, initialTab: 0),
+                      );
+                    },
                   ),
                 ],
               ),
@@ -571,7 +579,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     icon: Icons.code_rounded,
                     iconColor: const Color(0xFF2563EB),
                     title: 'About & Developer',
-                    subtitle: 'Muhammed Zaheer R • v1.0.6',
+                    subtitle: 'Muhammed Zaheer R • v1.0.8',
                     onTap: () => Navigator.of(context).push(
                       VaultaPageRoute(
                         builder: (_) => const _AboutDeveloperPage(),
@@ -610,7 +618,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             const SizedBox(height: 24),
             Center(
               child: Text(
-                'Vaulta v1.0.6 • Private & Offline-First',
+                'Vaulta v1.0.8 • Private & Offline-First',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
@@ -1188,7 +1196,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       } else {
         var syncFailed = false;
         try {
-          await syncService.syncAll(uid).timeout(const Duration(seconds: 6));
+          await syncService.syncAll(uid).timeout(const Duration(seconds: 15));
         } catch (_) {
           syncFailed = true;
         }
@@ -1332,7 +1340,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ],
       ),
     );
-    pwdCtrl.dispose();
+    Future<void>.delayed(
+      const Duration(milliseconds: 400),
+      pwdCtrl.dispose,
+    );
     if (password == null || password.isEmpty) return;
 
     final syncService = ref.read(cloudSyncServiceProvider);
@@ -2688,7 +2699,7 @@ class _AboutDeveloperPage extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Vaulta • v1.0.6',
+                          'Vaulta • v1.0.8',
                           style:
                               Theme.of(context).textTheme.titleSmall?.copyWith(
                                     fontWeight: FontWeight.w800,

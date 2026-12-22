@@ -25,7 +25,9 @@ import '../widgets/glass_card.dart';
 /// 5-tab floating glassmorphic navigation shell with smooth animated transitions
 /// (Home, Wallets, Add, Budgets, Activity).
 class VaultaShell extends ConsumerStatefulWidget {
-  const VaultaShell({super.key});
+  const VaultaShell({super.key, this.initialQuickAction});
+
+  final String? initialQuickAction;
 
   @override
   ConsumerState<VaultaShell> createState() => _VaultaShellState();
@@ -33,6 +35,8 @@ class VaultaShell extends ConsumerStatefulWidget {
 
 class _VaultaShellState extends ConsumerState<VaultaShell>
     with SingleTickerProviderStateMixin {
+  static const MethodChannel _quickAddChannel = MethodChannel('vaulta/quick_add');
+
   int _selectedIndex = 0;
   int _slideDirection = 1;
   late final AnimationController _tabAnimCtrl;
@@ -59,7 +63,16 @@ class _VaultaShellState extends ConsumerState<VaultaShell>
       const BudgetsScreen(),
       const ActivityScreen(),
     ];
+    _quickAddChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onQuickAdd' && mounted) {
+        _handleQuickAddAction(call.arguments as String?);
+      }
+    });
     Future.microtask(() async {
+      await _consumePendingQuickAdd();
+      if (mounted && widget.initialQuickAction != null) {
+        _handleQuickAddAction(widget.initialQuickAction);
+      }
       final alertsEnabled = ref.read(budgetAlertsProvider) ||
           ref.read(billAlertsProvider) ||
           ref.read(salaryAlertsProvider);
@@ -78,8 +91,154 @@ class _VaultaShellState extends ConsumerState<VaultaShell>
     });
   }
 
+  Future<void> _consumePendingQuickAdd() async {
+    try {
+      final action =
+          await _quickAddChannel.invokeMethod<String>('consumePendingAction');
+      if (mounted && action != null && action.isNotEmpty) {
+        _handleQuickAddAction(action);
+      }
+    } catch (_) {
+      // Channel unavailable on non-Android platforms or widget tests.
+    }
+  }
+
+  void _handleQuickAddAction(String? action) {
+    if (!mounted || action == null) return;
+    if (action == 'ai') {
+      Navigator.of(context).push(
+        VaultaPageRoute(
+          builder: (_) => const VaultaAiScreen(),
+        ),
+      );
+      return;
+    }
+    if (action.startsWith('expense:')) {
+      final catHint = action.substring('expense:'.length).trim().toLowerCase();
+      final cats = ref.read(categoriesStreamProvider).value ?? const [];
+      String? matchedCatId;
+      for (final c in cats) {
+        if (c.type == 'expense' && c.name.toLowerCase().contains(catHint)) {
+          matchedCatId = c.id;
+          break;
+        }
+      }
+      Navigator.of(context).push(
+        VaultaPageRoute(
+          builder: (_) => AddTransactionScreen(
+            initialType: TransactionType.expense,
+            initialCategoryId: matchedCatId,
+          ),
+        ),
+      );
+      return;
+    }
+    final TransactionType? type = switch (action) {
+      'expense' => TransactionType.expense,
+      'income' => TransactionType.income,
+      'transfer' => TransactionType.transfer,
+      _ => null,
+    };
+    if (type == null) return;
+    Navigator.of(context).push(
+      VaultaPageRoute(
+        builder: (_) => AddTransactionScreen(initialType: type),
+      ),
+    );
+  }
+
+  String? _lastWidgetSummaryKey;
+
+  void _syncHomeWidgets() {
+    final accountsWithBal =
+        ref.read(accountsWithBalanceProvider).value ?? const [];
+    final txs = ref.read(transactionsStreamProvider).value ?? const [];
+    final statuses = ref.read(budgetStatusesProvider);
+    final hide = ref.read(privacyHideBalancesProvider);
+
+    final now = DateTime.now();
+    var totalMinor = 0;
+    var activeWallets = 0;
+    for (final a in accountsWithBal) {
+      if (!a.account.isArchived && a.account.includeInTotal) {
+        totalMinor += a.summary.currentBalanceMinor;
+        activeWallets++;
+      }
+    }
+
+    var todayMinor = 0;
+    var todayCount = 0;
+    var monthMinor = 0;
+    for (final tx in txs) {
+      if (tx.type != TransactionType.expense) continue;
+      if (tx.transactionAt.year == now.year &&
+          tx.transactionAt.month == now.month) {
+        monthMinor += tx.amountMinor;
+        if (tx.transactionAt.day == now.day) {
+          todayMinor += tx.amountMinor;
+          todayCount++;
+        }
+      }
+    }
+
+    var totalBudgetLimit = 0;
+    var totalBudgetSpent = 0;
+    for (final s in statuses) {
+      if (s.effectiveAllowanceMinor > 0) {
+        totalBudgetLimit += s.effectiveAllowanceMinor;
+        totalBudgetSpent += s.spentMinor;
+      }
+    }
+    final budgetPct = totalBudgetLimit > 0
+        ? ((totalBudgetSpent * 100) / totalBudgetLimit).round().clamp(0, 100)
+        : 0;
+
+    String fmt(int inrMinor, {bool trim = false}) {
+      if (hide) return Money.masked();
+      return Money.format(
+        inrMinor,
+        trimTrailingZeroDecimals: trim,
+      );
+    }
+
+    final balanceStr = fmt(totalMinor);
+    final balanceSub = hide
+        ? 'Private mode active'
+        : '↗ $activeWallets active wallet${activeWallets == 1 ? '' : 's'}';
+    final todayStr = fmt(todayMinor, trim: true);
+    final todaySub = todayCount == 0
+        ? 'No expenses yet'
+        : '$todayCount expense${todayCount == 1 ? '' : 's'} today';
+    final monthStr = fmt(monthMinor, trim: true);
+    final monthSub = totalBudgetLimit > 0
+        ? 'Budget used: $budgetPct%'
+        : 'This month spend';
+
+    final key =
+        '$balanceStr|$balanceSub|$todayStr|$todaySub|$monthStr|$monthSub|$budgetPct';
+    if (key == _lastWidgetSummaryKey) return;
+    _lastWidgetSummaryKey = key;
+
+    Future.microtask(() async {
+      try {
+        await _quickAddChannel.invokeMethod('updateWidgetSummary', {
+          'balance': balanceStr,
+          'balanceSub': balanceSub,
+          'todaySpend': todayStr,
+          'todaySub': todaySub,
+          'monthSpend': monthStr,
+          'monthSub': monthSub,
+          'budgetPercent': budgetPct,
+        });
+      } catch (_) {
+        // Ignore in tests or non-Android platforms.
+      }
+    });
+  }
+
   @override
   void dispose() {
+    _quickAddChannel.setMethodCallHandler(null);
     _tabAnimCtrl.dispose();
     super.dispose();
   }
@@ -166,6 +325,12 @@ class _VaultaShellState extends ConsumerState<VaultaShell>
     ref.listen<List<BudgetPeriodStatus>>(budgetStatusesProvider, (_, next) {
       _dispatchBudgetThresholdNotifications(next);
     });
+    ref.watch(accountsWithBalanceProvider);
+    ref.watch(transactionsStreamProvider);
+    ref.watch(privacyHideBalancesProvider);
+    ref.watch(defaultCurrencyProvider);
+    ref.watch(fxRatesProvider);
+    _syncHomeWidgets();
 
     final disableAnimations =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;

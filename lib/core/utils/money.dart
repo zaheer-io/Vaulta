@@ -38,40 +38,103 @@ class Money {
     return isNegative ? -minor : minor;
   }
 
+  static String _displayCode = 'INR';
+  static String _displaySymbol = '₹';
+  static int _displayDecimalDigits = 2;
+  static double _inrToDisplayRate = 1.0;
+
+  static String get displayCode => _displayCode;
+  static String get displaySymbol => _displaySymbol;
+  static int get displayDecimalDigits => _displayDecimalDigits;
+
+  /// Configures the app-wide display currency and INR -> display FX rate.
+  static void configureDisplay({
+    required String currencyCode,
+    required String symbol,
+    required int decimalDigits,
+    required double inrToDisplayRate,
+  }) {
+    _displayCode = currencyCode;
+    _displaySymbol = symbol;
+    _displayDecimalDigits = decimalDigits;
+    _inrToDisplayRate = inrToDisplayRate > 0 ? inrToDisplayRate : 1.0;
+  }
+
+  static void resetDisplay() {
+    _displayCode = 'INR';
+    _displaySymbol = '₹';
+    _displayDecimalDigits = 2;
+    _inrToDisplayRate = 1.0;
+  }
+
+  /// Converts stored base `INR` minor units (2 decimals) to active display
+  /// currency minor units.
+  static int toDisplayMinor(int baseInrMinor) {
+    if (_displayCode == 'INR' && _inrToDisplayRate == 1.0) {
+      return baseInrMinor;
+    }
+    final displayScale = _pow10(_displayDecimalDigits);
+    final majorInr = baseInrMinor / 100.0;
+    return (majorInr * _inrToDisplayRate * displayScale).round();
+  }
+
+  /// Converts user-entered display currency minor units back to base `INR`
+  /// minor units (2 decimals) for storage.
+  static int toBaseMinor(int displayMinor) {
+    if (_displayCode == 'INR' && _inrToDisplayRate == 1.0) {
+      return displayMinor;
+    }
+    final displayScale = _pow10(_displayDecimalDigits);
+    final majorDisplay = displayMinor / displayScale;
+    final majorInr = majorDisplay / _inrToDisplayRate;
+    return (majorInr * 100.0).round();
+  }
+
   /// Formats [minorUnits] into a human-readable currency string.
   ///
-  /// Uses Indian numbering (`en_IN`) by default for `INR`.
+  /// When [currencyCode], [symbol], and [decimalDigits] are omitted, formats
+  /// stored base `INR` minor units in the active display currency.
   static String format(
     int minorUnits, {
-    String currencyCode = 'INR',
-    String symbol = '₹',
-    int decimalDigits = 2,
+    String? currencyCode,
+    String? symbol,
+    int? decimalDigits,
     bool showSign = false,
     bool trimTrailingZeroDecimals = false,
+    bool convertFromBase = true,
   }) {
-    final isNegative = minorUnits < 0;
-    final absMinor = minorUnits.abs();
-    final divisor = _pow10(decimalDigits);
+    final useActiveDisplay =
+        currencyCode == null && symbol == null && decimalDigits == null;
+    final effectiveCode = currencyCode ?? _displayCode;
+    final effectiveSymbol = symbol ?? _displaySymbol;
+    final effectiveDigits = decimalDigits ?? _displayDecimalDigits;
+    final effectiveMinor = (useActiveDisplay && convertFromBase)
+        ? toDisplayMinor(minorUnits)
+        : minorUnits;
+
+    final isNegative = effectiveMinor < 0;
+    final absMinor = effectiveMinor.abs();
+    final divisor = _pow10(effectiveDigits);
     final whole = absMinor ~/ divisor;
     final frac = absMinor % divisor;
 
-    final locale = currencyCode == 'INR' ? 'en_IN' : 'en_US';
+    final locale = effectiveCode == 'INR' ? 'en_IN' : 'en_US';
     final wholeFormatted = NumberFormat.decimalPattern(locale).format(whole);
 
     final prefix = isNegative
         ? '-'
-        : (showSign && minorUnits > 0 ? '+' : '');
+        : (showSign && effectiveMinor > 0 ? '+' : '');
 
-    if (decimalDigits == 0 || (trimTrailingZeroDecimals && frac == 0)) {
-      return '$prefix$symbol$wholeFormatted';
+    if (effectiveDigits == 0 || (trimTrailingZeroDecimals && frac == 0)) {
+      return '$prefix$effectiveSymbol$wholeFormatted';
     }
 
-    final fracStr = frac.toString().padLeft(decimalDigits, '0');
-    return '$prefix$symbol$wholeFormatted.$fracStr';
+    final fracStr = frac.toString().padLeft(effectiveDigits, '0');
+    return '$prefix$effectiveSymbol$wholeFormatted.$fracStr';
   }
 
   /// Returns masked placeholder when privacy mode is active.
-  static String masked({String symbol = '₹'}) => '$symbol•••••';
+  static String masked({String? symbol}) => '${symbol ?? _displaySymbol}•••••';
 
   /// Zero-safe percentage calculation (`numerator / denominator * 100`).
   static double safePercentage(int numerator, int denominator) {

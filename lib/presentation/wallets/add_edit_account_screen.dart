@@ -119,15 +119,18 @@ class _AddEditAccountScreenState extends ConsumerState<AddEditAccountScreen> {
     setState(() => _saving = true);
     try {
       final openingRaw = _openingCtrl.text.trim();
-      final opening =
-          openingRaw.isEmpty ? 0 : Money.parseToMinor(openingRaw);
+      final opening = openingRaw.isEmpty
+          ? 0
+          : Money.toBaseMinor(Money.parseToMinor(openingRaw));
       int? limit;
       int? billingDay;
       int? dueDay;
 
       if (_type == AccountType.creditCard) {
         if (_limitCtrl.text.trim().isNotEmpty) {
-          limit = Money.parseToMinor(_limitCtrl.text.trim());
+          limit = Money.toBaseMinor(
+            Money.parseToMinor(_limitCtrl.text.trim()),
+          );
         }
         billingDay = int.tryParse(_billingDayCtrl.text.trim());
         dueDay = int.tryParse(_dueDayCtrl.text.trim());
@@ -305,7 +308,7 @@ class _AddEditAccountScreenState extends ConsumerState<AddEditAccountScreen> {
                           textBaseline: TextBaseline.alphabetic,
                           children: [
                             Text(
-                              '₹ ',
+                              '${Money.displaySymbol} ',
                               style: TextStyle(
                                 color: Colors.white.withValues(alpha: 0.92),
                                 fontSize: 30,
@@ -413,7 +416,7 @@ class _AddEditAccountScreenState extends ConsumerState<AddEditAccountScreen> {
                                 child: FittedBox(
                                   fit: BoxFit.scaleDown,
                                   child: Text(
-                                    '₹$preset',
+                                    '${Money.displaySymbol}$preset',
                                     style: TextStyle(
                                       fontSize: 12.5,
                                       fontWeight: selected
@@ -487,7 +490,7 @@ class _AddEditAccountScreenState extends ConsumerState<AddEditAccountScreen> {
                           controller: _limitCtrl,
                           label: 'Credit Limit',
                           hint: '100000',
-                          prefixText: '₹ ',
+                          prefixText: '${Money.displaySymbol} ',
                           icon: Icons.speed_rounded,
                           keyboardType: const TextInputType.numberWithOptions(
                             decimal: true,

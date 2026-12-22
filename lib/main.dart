@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core/providers/app_providers.dart';
 import 'core/theme/vaulta_theme.dart';
+import 'core/utils/money.dart';
 import 'data/services/cloud_sync_service.dart';
+import 'data/services/currency_service.dart';
 import 'presentation/settings/app_lock_screen.dart';
 import 'presentation/splash/splash_screen.dart';
 
@@ -171,6 +173,19 @@ class _VaultaAppState extends ConsumerState<VaultaApp>
   @override
   Widget build(BuildContext context) {
     final themeMode = ref.watch(themeModeProvider);
+    final curCode = ref.watch(defaultCurrencyProvider);
+    final fx = ref.watch(fxRatesProvider);
+    final curInfo = CurrencyService.infoFor(curCode);
+    Money.configureDisplay(
+      currencyCode: curInfo.code,
+      symbol: curInfo.symbol,
+      decimalDigits: curInfo.decimalDigits,
+      inrToDisplayRate: CurrencyService.rateBetween(
+        'INR',
+        curInfo.code,
+        fx.ratesFromInr,
+      ),
+    );
 
     return MaterialApp(
       title: 'Vaulta',

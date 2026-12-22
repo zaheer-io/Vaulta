@@ -286,7 +286,16 @@ class CloudSyncService {
     if (budgets.any((b) => b.updatedAt.isAfter(lastSync))) return true;
     if (rules.any((r) => r.updatedAt.isAfter(lastSync))) return true;
     if (salaries.any((s) => s.updatedAt.isAfter(lastSync))) return true;
-    if (settings.any((s) => s.updatedAt.isAfter(lastSync))) return true;
+    const syncedSettingKeys = {
+      'user_locations',
+      GoalsAndSplitsRepository.goalsKey,
+      GoalsAndSplitsRepository.iousKey,
+    };
+    if (settings.any(
+      (s) => syncedSettingKeys.contains(s.key) && s.updatedAt.isAfter(lastSync),
+    )) {
+      return true;
+    }
     return false;
   }
 
@@ -1163,11 +1172,17 @@ class CloudSyncService {
           final file =
               await receiptStorage!.resolveReceiptFile(att.localPath);
           if (file != null) {
-            await tigrisStorage!.uploadFile(
-              objectKey: remoteKey,
-              file: file,
-              contentType: att.mimeType,
-            );
+            try {
+              await tigrisStorage!.uploadFile(
+                objectKey: remoteKey,
+                file: file,
+                contentType: att.mimeType,
+              );
+            } catch (_) {
+              // Non-fatal: an un-uploadable local image must not block
+              // Firestore sync or falsely mark the session as unsynced.
+              continue;
+            }
           }
         }
         await attsRef.doc(att.id).set({
